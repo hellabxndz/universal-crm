@@ -2,7 +2,8 @@ import type { Role } from "@/db/schema";
 
 /**
  * What each role may do. Enforced on the server for every action; the database repeats the checks that
- * protect access itself (team, invitations, settings, activity). Later phases add their own entries.
+ * protect access itself (team, invitations, settings, activity) and who reads, writes and deletes business
+ * records. Later phases add their own entries; src/lib/modules/registry.ts ties them to features.
  */
 const PERMISSIONS = {
   "team.view": ["owner", "admin", "manager"],
@@ -10,11 +11,20 @@ const PERMISSIONS = {
   "settings.manage": ["owner", "admin"],
   "settings.security": ["owner"],
   "activity.view": ["owner", "admin"],
+  "config.manage": ["owner", "admin"],
+  "customers.view": ["owner", "admin", "manager", "sales", "receptionist"],
+  "customers.edit": ["owner", "admin", "manager", "sales", "receptionist"],
+  "customers.merge": ["owner", "admin", "manager"],
+  "customers.delete": ["owner", "admin"],
+  "leads.view": ["owner", "admin", "manager", "sales", "receptionist"],
+  "leads.edit": ["owner", "admin", "manager", "sales", "receptionist"],
+  "leads.delete": ["owner", "admin", "manager"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
 
 export const can = (role: Role, permission: Permission) => (PERMISSIONS[permission] as readonly Role[]).includes(role);
+export const rolesWith = (permission: Permission): readonly Role[] => PERMISSIONS[permission];
 
 /** Admins manage everyone except owners; only owners manage owners. */
 export const canManageRole = (actor: Role, target: Role) => can(actor, "team.manage") && (target !== "owner" || actor === "owner");

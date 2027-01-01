@@ -38,6 +38,7 @@ body { @apply bg-white text-ink text-[15px] leading-normal antialiased; }
   .btn-plain { @apply btn border border-field bg-white text-ink hover:bg-wash; }
   .btn-danger { @apply btn border border-bad/40 bg-white text-bad hover:bg-bad-wash; }
   .btn-sm { @apply h-8 px-3 text-sm; }
+  .icon-btn { @apply grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-soft hover:bg-wash hover:text-ink disabled:cursor-default disabled:opacity-35; }
   .link { @apply font-semibold text-brand-ink underline-offset-3 hover:underline; }
   .table { @apply w-full text-left; }
   .table th { @apply border-b border-line pr-4 pb-2 text-sm font-semibold text-soft; }

@@ -12,6 +12,10 @@ This repository is public. Never commit secrets, customer names or data, or deta
 `tests/catalog.test.ts` enforces 2 and 3 for any new table. If it fails, fix the table, not the test.
 
 ## Conventions
+- Business logic for a feature starts with `inModule(actor, permission, …)` (`src/lib/modules/config.ts`), which checks the role and that the feature is on. Anything that puts a lead in a stage uses `inPipeline`.
+- A table only some roles may use calls `app.protect_tenant_table(table, readers, writers, deleters)`.
+- A new table that points at `customers` is added to `FOLLOWS_MERGE`, or merging would leave its rows behind.
+- What a customer can configure lives in `src/lib/modules/registry.ts` and changes only through `changeConfig`.
 - Business logic lives in `src/lib/<area>` and takes an `Actor`. Server actions only parse input, call it, and go through `run()`. The AI assistant and automations will call these same functions.
 - Migrations are plain SQL in `db/migrations`, append-only, and safe while the previous release is still running (add first, remove a release later). Update `src/db/schema.ts` to match.
 - Money is integer cents plus a currency. Times are `timestamptz`, shown in the workspace's time zone.

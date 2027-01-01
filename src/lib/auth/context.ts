@@ -2,10 +2,12 @@ import "server-only";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { schema, withTenant } from "@/db";
 import { ForbiddenError, UserError } from "@/lib/errors";
 import { classifyHost } from "@/lib/hosts";
+import { readConfig } from "@/lib/modules/config";
+import { moduleOn } from "@/lib/modules/registry";
 import { can, type Permission } from "@/lib/permissions";
 import type { PlatformActor } from "@/lib/platform/service";
 import type { Actor } from "@/lib/workspace/audit";
@@ -56,21 +58,27 @@ export const getMember = cache(async () => {
   // A session belongs to the workspace it was opened in, whatever address it is presented at.
   if (!session || session.mfaPending || !tenantId || session.tenantId !== tenantId) return null;
   return withTenant({ tenantId, userId: session.userId }, async (tx) => {
-    const { memberships, tenants, tenantSettings, tenantLogos } = schema;
+    const { memberships, tenants, tenantSettings, tenantLogos, configVersions } = schema;
     const [row] = await tx
       .select({
         role: memberships.role, legalName: tenants.legalName, status: tenants.status, statusReason: tenants.statusReason, industry: tenants.industry, slug: tenants.slug,
-        settings: tenantSettings, logo: tenantLogos.etag,
+        settings: tenantSettings, logo: tenantLogos.etag, document: configVersions.document,
       })
       .from(memberships)
       .innerJoin(tenants, eq(tenants.id, memberships.tenantId))
       .innerJoin(tenantSettings, eq(tenantSettings.tenantId, memberships.tenantId))
       .leftJoin(tenantLogos, eq(tenantLogos.tenantId, memberships.tenantId))
+      .leftJoin(configVersions, and(eq(configVersions.tenantId, memberships.tenantId), eq(configVersions.version, tenantSettings.configVersion)))
       .where(eq(memberships.userId, session.userId));
-    return row ? { session, tenantId, ...row } : null;
+    if (!row) return null;
+    const { document, ...rest } = row;
+    return { session, tenantId, ...rest, config: readConfig(document) };
   });
 });
 export type Member = NonNullable<Awaited<ReturnType<typeof getMember>>>;
+
+/** Their role allows it and the feature is turned on for this workspace. */
+export const allowed = (m: Member, p: Permission) => can(m.role, p) && moduleOn(m.config, p);
 
 /** For workspace pages and actions. Without `permission`, any active member. */
 export async function requireMember(permission?: Permission): Promise<Member> {
@@ -78,14 +86,14 @@ export async function requireMember(permission?: Permission): Promise<Member> {
   const member = await getMember();
   if (!member) redirect((await getHostTenant()) ? "/login" : "/workspaces");
   if (member.settings.requireMfa && !session.hasMfa) redirect("/account?setup=required");
-  if (permission && !can(member.role, permission)) throw new ForbiddenError();
+  if (permission && !allowed(member, permission)) throw new ForbiddenError();
   return member;
 }
 
 /** For pages: hides what the person may not see instead of showing an error. */
 export async function requirePage(permission: Permission) {
   const member = await requireMember();
-  if (!can(member.role, permission)) notFound();
+  if (!allowed(member, permission)) notFound();
   return member;
 }
 

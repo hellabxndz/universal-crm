@@ -13,6 +13,15 @@ The app is a standard Next.js server; any Node 22 host works, including Vercel.
 
 Client addresses in the activity log and rate limits come from `x-real-ip` or `x-forwarded-for`. The proxy in front of the app must overwrite both, as Vercel does.
 
+## File storage
+
+Customer photos and documents need an S3-compatible bucket. Until the `S3_*` variables are set, the app says storage isn't connected and everything else works.
+
+1. Create a private bucket for this app only, with public access blocked, versioning on and old versions kept 30 days.
+2. Create a key that can only read, write and delete objects in that bucket.
+3. Allow browsers to upload: a CORS rule with your workspace origins (`https://*.ROOT_DOMAIN` and any custom domains), method `PUT`, header `content-type`.
+4. Set the variables in `.env.example` and restart.
+
 ## Backups
 
 The repository doesn't set up backups; the database host does. Before the first real customer:

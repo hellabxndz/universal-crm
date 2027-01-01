@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ConfirmForm, Field, Form, Select, Submit } from "@/components/form";
-import { Mark, PageTitle, Section } from "@/components/shell";
+import { SettingsHeader } from "@/components/settings";
+import { Mark, Section } from "@/components/shell";
 import { requirePage } from "@/lib/auth/context";
 import { can } from "@/lib/permissions";
 import { timezoneOptions } from "@/lib/timezones";
@@ -13,7 +14,7 @@ export default async function SettingsPage() {
   const s = m.settings;
   return (
     <>
-      <PageTitle title="Settings">How your workspace looks and who can get in.</PageTitle>
+      <SettingsHeader m={m} current="/settings" />
       <Section title="Business" hint="The name and color appear across your workspace and on your sign-in page.">
         <Form action={saveSettings} className="max-w-md space-y-5">
           <Field label="Business name" name="displayName" defaultValue={s.displayName} required maxLength={80} />

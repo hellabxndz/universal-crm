@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { brandStyle, PLATFORM_COLOR, platformName } from "@/lib/brand";
-import type { Member } from "@/lib/auth/context";
+import { allowed, type Member } from "@/lib/auth/context";
+import { MODULES } from "@/lib/modules/registry";
 import { can, ROLE_INFO } from "@/lib/permissions";
 import { signOut } from "@/app/(auth)/actions";
 import { Nav, type NavItem } from "./nav";
@@ -29,7 +31,7 @@ function Shell({ color, name, logo, items, person, detail, children }: { color: 
           </div>
         }
       />
-      <main id="main" className="min-w-0 px-5 py-8 md:px-12 md:py-10"><div className="mx-auto max-w-4xl">{children}</div></main>
+      <main id="main" className="min-w-0 px-5 py-8 md:px-12 md:py-10"><div className="mx-auto max-w-4xl has-data-wide:max-w-[100rem] has-data-roomy:max-w-6xl">{children}</div></main>
     </div>
   );
 }
@@ -37,6 +39,7 @@ function Shell({ color, name, logo, items, person, detail, children }: { color: 
 export function WorkspaceShell({ member: m, children }: { member: Member; children: React.ReactNode }) {
   const items: NavItem[] = [
     { href: "/home", label: "Home", icon: "home" },
+    ...Object.values(MODULES).flatMap((mod) => mod.nav).filter((n) => allowed(m, n.permission)),
     ...(can(m.role, "team.view") ? [{ href: "/team", label: "Team", icon: "team" } as const] : []),
     ...(can(m.role, "activity.view") ? [{ href: "/activity", label: "Activity", icon: "activity" } as const] : []),
     ...(can(m.role, "settings.manage") ? [{ href: "/settings", label: "Settings", icon: "settings" } as const] : []),
@@ -70,7 +73,7 @@ export function PageTitle({ title, children, action }: { title: string; children
         <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight">{title}</h1>
         {children && <p className="mt-1 max-w-prose text-soft">{children}</p>}
       </div>
-      {action}
+      {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
     </header>
   );
 }
@@ -78,7 +81,7 @@ export function PageTitle({ title, children, action }: { title: string; children
 /** A labelled group: explanation on the left, controls on the right, divided by a rule. */
 export function Section({ title, hint, children }: { title: string; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="grid gap-x-10 gap-y-4 border-t border-line py-8 md:grid-cols-[14rem_1fr]">
+    <section className="grid gap-x-10 gap-y-4 border-t border-line py-8 md:grid-cols-[14rem_1fr] [nav+&]:border-t-0 [nav+&]:pt-2">
       <div>
         <h2 className="font-semibold">{title}</h2>
         {hint && <p className="mt-1 text-sm text-soft">{hint}</p>}
@@ -95,3 +98,33 @@ export const when = (d: Date, timeZone?: string) => new Intl.DateTimeFormat("en-
 /** A calendar date from the database ("2027-01-31"), which has no time zone to convert. */
 export const calendarDay = (d: string) => day(new Date(`${d}T00:00:00Z`), "UTC");
 export const day = (d: Date, timeZone?: string) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone }).format(d);
+
+/** Links between the views of one area. Each is a page of its own, so it can be bookmarked and shared. */
+export function Tabs({ label, items }: { label: string; items: { href: string; label: string; current: boolean }[] }) {
+  return (
+    <nav aria-label={label} className="mb-6 flex gap-6 overflow-x-auto border-b border-line">
+      {items.map((t) => (
+        <Link key={t.href} href={t.href} aria-current={t.current ? "page" : undefined} className={`-mb-px border-b-2 pb-2.5 whitespace-nowrap ${t.current ? "border-brand-ink font-semibold text-brand-ink" : "border-transparent text-soft hover:text-ink"}`}>{t.label}</Link>
+      ))}
+    </nav>
+  );
+}
+
+export function Pager({ page, size, total, href }: { page: number; size: number; total: number; href: (page: number) => string }) {
+  if (total <= size) return null;
+  return (
+    <nav aria-label="Pages" className="mt-5 flex items-center justify-between gap-4 text-sm text-soft">
+      <p>{(page - 1) * size + 1} to {Math.min(page * size, total)} of {total}</p>
+      <div className="flex gap-5">
+        {page > 1 && <Link className="link" href={href(page - 1)}>Previous</Link>}
+        {page * size < total && <Link className="link" href={href(page + 1)}>Next</Link>}
+      </div>
+    </nav>
+  );
+}
+
+/** Builds "/path?a=1", leaving out anything blank. */
+export const withQuery = (path: string, q: Record<string, string | number | undefined>) => {
+  const s = new URLSearchParams(Object.entries(q).flatMap(([k, v]) => (v ? [[k, String(v)]] : []))).toString();
+  return s ? `${path}?${s}` : path;
+};
