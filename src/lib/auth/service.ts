@@ -109,7 +109,7 @@ export async function resolveSession(token: string): Promise<Session | null> {
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .leftJoin(userMfa, eq(userMfa.userId, sessions.userId))
-    .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, new Date()), gt(sessions.lastSeenAt, new Date(Date.now() - IDLE_DAYS * DAY)), isNull(users.disabledAt)));
+    .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, sql`now()`), gt(sessions.lastSeenAt, new Date(Date.now() - IDLE_DAYS * DAY)), isNull(users.disabledAt)));
   if (!s) return null;
   const { lastSeenAt, ...session } = s;
   if (Date.now() - lastSeenAt.getTime() > 5 * 60_000) await authDb().update(sessions).set({ lastSeenAt: new Date() }).where(eq(sessions.id, s.id));
@@ -122,7 +122,7 @@ export const listSessions = (userId: string) =>
   authDb()
     .select({ id: sessions.id, ip: sessions.ip, userAgent: sessions.userAgent, createdAt: sessions.createdAt, lastSeenAt: sessions.lastSeenAt })
     .from(sessions)
-    .where(and(eq(sessions.userId, userId), eq(sessions.mfaPending, false), gt(sessions.expiresAt, new Date())))
+    .where(and(eq(sessions.userId, userId), eq(sessions.mfaPending, false), gt(sessions.expiresAt, sql`now()`)))
     .orderBy(sql`${sessions.lastSeenAt} desc`);
 
 export const endOtherSessions = (userId: string, keepId: string) => authDb().delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, keepId)));
@@ -215,7 +215,7 @@ export async function emailResetLink(email: string, tenant: PublicTenant | null)
   );
 }
 
-const openReset = (token: string) => and(eq(passwordResets.tokenHash, hashToken(token)), isNull(passwordResets.usedAt), gt(passwordResets.expiresAt, new Date()));
+const openReset = (token: string) => and(eq(passwordResets.tokenHash, hashToken(token)), isNull(passwordResets.usedAt), gt(passwordResets.expiresAt, sql`now()`));
 
 export async function resetLinkWorks(token: string) {
   return (await authDb().select({ id: passwordResets.id }).from(passwordResets).where(openReset(token))).length > 0;
@@ -246,7 +246,7 @@ export async function findInvitation(token: string) {
     .innerJoin(tenants, and(eq(tenants.id, invitations.tenantId), eq(tenants.status, "active")))
     .innerJoin(tenantSettings, eq(tenantSettings.tenantId, tenants.id))
     .leftJoin(users, eq(users.email, invitations.email))
-    .where(and(eq(invitations.tokenHash, hashToken(token)), isNull(invitations.acceptedAt), isNull(invitations.revokedAt), gt(invitations.expiresAt, new Date())));
+    .where(and(eq(invitations.tokenHash, hashToken(token)), isNull(invitations.acceptedAt), isNull(invitations.revokedAt), gt(invitations.expiresAt, sql`now()`)));
   return inv ?? null;
 }
 
@@ -270,7 +270,7 @@ export async function acceptInvitation(token: string, input: { name: string; pas
   return authDb().transaction(async (tx) => {
     const [claimed] = await tx
       .update(invitations).set({ acceptedAt: new Date() })
-      .where(and(eq(invitations.id, inv.id), isNull(invitations.acceptedAt), isNull(invitations.revokedAt), gt(invitations.expiresAt, new Date())))
+      .where(and(eq(invitations.id, inv.id), isNull(invitations.acceptedAt), isNull(invitations.revokedAt), gt(invitations.expiresAt, sql`now()`)))
       .returning({ role: invitations.role });
     if (!claimed) throw new UserError(gone);
     const userId = existing?.id ?? (await tx.insert(users).values({ email: inv.email, name: input.name.trim().slice(0, 120), passwordHash }).returning({ id: users.id }))[0]!.id;

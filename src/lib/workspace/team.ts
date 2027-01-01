@@ -28,7 +28,7 @@ export const listOpenInvitations = (actor: Actor) =>
   withTenant(actor, (tx) =>
     tx
       .select({ id: invitations.id, email: invitations.email, role: invitations.role, expiresAt: invitations.expiresAt })
-      .from(invitations).where(and(isOpen, gt(invitations.expiresAt, new Date()))).orderBy(invitations.createdAt),
+      .from(invitations).where(and(isOpen, gt(invitations.expiresAt, sql`now()`))).orderBy(invitations.createdAt),
   );
 
 export type InviteResult = { url: string; emailed: boolean };
