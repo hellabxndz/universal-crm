@@ -1,11 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { ROLES, type Role } from "@/db/schema";
 import { z } from "zod";
 import { field, run, type ActionState } from "@/lib/action";
 import { requireActor } from "@/lib/auth/context";
-import { restoreConfig, savePipeline, setModule, type PipelineInput } from "@/lib/modules/config";
+import { connectStripe, disconnectStripe } from "@/lib/billing/stripe";
+import { restoreConfig, saveBilling, saveChecklists, savePipeline, setModule, type BillingInput, type ChecklistInput, type PipelineInput } from "@/lib/modules/config";
 import { MODULE_KEYS } from "@/lib/modules/registry";
 import { enforceLimits } from "@/lib/rate-limit";
 import { saveForm, setFormEnabled } from "@/lib/sales/forms";
@@ -97,6 +99,44 @@ export async function savePipelineSetup(version: number, input: PipelineInput): 
     await savePipeline(await requireActor("config.manage"), Pipeline.parse(input), z.number().int().parse(version));
     refresh();
     return { message: "Saved." };
+  });
+}
+
+const Checklists = z.array(z.object({ key: z.string().optional(), name: z.string().max(200), items: z.array(z.string().max(1000)).max(200) })).max(200);
+export async function saveChecklistSetup(version: number, input: ChecklistInput): Promise<ActionState> {
+  return run(async () => {
+    await saveChecklists(await requireActor("config.manage"), Checklists.parse(input), z.number().int().parse(version));
+    refresh();
+    return { message: "Saved." };
+  });
+}
+
+const long = z.string().max(20_000);
+const Billing = z.object({
+  taxRates: z.array(z.object({ key: z.string().optional(), name: z.string().max(200), rate: z.number("Enter every tax rate as a percentage, like 8.875.") })).max(100), usualTax: z.number().int().nullable(),
+  estimateDays: z.number("Enter how many days estimates are valid."), invoiceDays: z.number("Enter how many days customers have to pay."), estimateTerms: long, invoiceTerms: long, letterhead: long, paymentInstructions: long,
+});
+export async function saveBillingSetup(version: number, input: BillingInput): Promise<ActionState> {
+  return run(async () => {
+    await saveBilling(await requireActor("config.manage"), Billing.parse(input), z.number().int().parse(version));
+    refresh();
+    return { message: "Saved." };
+  });
+}
+
+/** Sends the owner to Stripe to open or finish their own account. */
+export async function openStripe(_: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireActor("payments.connect");
+    redirect(await connectStripe(actor, actor.member.session.email, field(fd, "country")));
+  });
+}
+
+export async function leaveStripe(_: ActionState, fd: FormData) {
+  void fd;
+  return run(async () => {
+    await disconnectStripe(await requireActor("payments.connect"));
+    refresh();
   });
 }
 

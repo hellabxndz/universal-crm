@@ -208,7 +208,7 @@ describe("files", () => {
       await expect(deleteFile(outsider, photo)).rejects.toThrow();
       await expect(startUpload(outsider, c, { name: "x", size: 1 })).rejects.toThrow();
     }
-    await expect(fileLink(tech, photo)).rejects.toThrow("permission");
+    expect(await fileLink(tech, photo)).toBeNull(); // technicians open files only on their own jobs
     await deleteFile(sales, photo);
     expect([...s3.objects.keys()]).not.toContain(`${w.tenantId}/${photo}`);
   });

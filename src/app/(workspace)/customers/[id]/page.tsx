@@ -1,23 +1,31 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { FileText } from "lucide-react";
 import { ConfirmForm, Field, TextArea } from "@/components/form";
+import { Files } from "@/components/photos";
 import { FileUpload } from "@/components/record-client";
+import { EstimateList, InvoiceList } from "@/components/billing";
 import { Empty, FollowUps, Panel, Timeline } from "@/components/record";
 import { day, PageTitle, Tag } from "@/components/shell";
+import { JobTag, VisitList } from "@/components/work";
+import { VisitDialog } from "@/components/work-client";
 import { LeadStatusTag } from "@/components/leads";
 import type { customerAddresses, customerContacts } from "@/db/schema";
 import { allowed, readerOf, requirePage } from "@/lib/auth/context";
+import { estimatesOf } from "@/lib/billing/estimates";
+import { balanceOf, invoicesOf } from "@/lib/billing/invoices";
 import { listFiles } from "@/lib/customers/files";
 import { getCustomer } from "@/lib/customers/service";
 import { canDeleteOthers, getTimeline, listFollowUps } from "@/lib/customers/timeline";
-import { fileSize, money, phoneText, telHref, todayIn } from "@/lib/format";
+import { money, phoneText, plusDays, telHref, todayIn } from "@/lib/format";
 import { isId } from "@/lib/input";
 import { leadsOfCustomer } from "@/lib/sales/leads";
 import { storageConfigured } from "@/lib/storage";
+import { jobsOfCustomer } from "@/lib/work/jobs";
+import { appointmentsFor } from "@/lib/work/schedule";
 import { listAssignable } from "@/lib/workspace/people";
-import { archiveCustomer, eraseCustomer, removeFile, removePartOf, savePartOf } from "../actions";
+import { book } from "../../jobs/actions";
+import { archiveCustomer, eraseCustomer, removePartOf, savePartOf } from "../actions";
 
 export const metadata: Metadata = { title: "Customer" };
 
@@ -60,13 +68,15 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   if (c.mergedIntoId) redirect(`/customers/${c.mergedIntoId}`);
   const subject = { type: "customer" as const, id };
   const sales = allowed(m, "leads.view");
-  const [timeline, followUps, files, people, leads] = await Promise.all([
+  const works = allowed(m, "jobs.view"), bills = allowed(m, "invoices.view");
+  const [timeline, followUps, files, people, leads, jobs, visits, crew, estimates, invoices, balance] = await Promise.all([
     getTimeline(actor, subject), listFollowUps(actor, subject), listFiles(actor, id), listAssignable(actor, "customers.view"), sales ? leadsOfCustomer(actor, id) : null,
+    works ? jobsOfCustomer(actor, id) : null, works ? appointmentsFor(actor, subject) : [], works ? listAssignable(actor, "jobs.view") : [],
+    bills ? estimatesOf(actor, { customerId: id }) : null, bills ? invoicesOf(actor, { customerId: id }) : null, bills ? balanceOf(actor, id) : null,
   ]);
   const edit = allowed(m, "customers.edit") && m.status === "active";
   const today = todayIn(m.settings.timezone);
-  const photos = files.filter((f) => f.previewType?.startsWith("image/"));
-  const others = files.filter((f) => !f.previewType?.startsWith("image/"));
+  const add = edit && !c.archivedAt;
   const remove = (part: "contact" | "address", partId: string, what: string) => <ConfirmForm link danger action={removePartOf.bind(null, id, part, partId)} trigger="Remove" title={`Remove ${what}?`} confirm="Remove" />;
   return (
     <>
@@ -79,7 +89,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             {c.archivedAt
               ? <ConfirmForm action={archiveCustomer.bind(null, id, false)} trigger="Restore" title={`Restore ${c.name}?`} body="They appear in your customer list again." confirm="Restore" cancel="Cancel" />
               : <ConfirmForm action={archiveCustomer.bind(null, id, true)} trigger="Archive" title={`Archive ${c.name}?`} body="They leave your customer list. Their history stays and you can restore them any time." confirm="Archive" />}
-            {allowed(m, "customers.delete") && <ConfirmForm danger action={eraseCustomer.bind(null, id)} trigger="Delete" title={`Delete ${c.name} for good?`} body="This erases their contacts, addresses, history, files and leads. It can't be undone. To keep the history, archive them instead." confirm="Delete for good" />}
+            {allowed(m, "customers.delete") && <ConfirmForm danger action={eraseCustomer.bind(null, id)} trigger="Delete" title={`Delete ${c.name} for good?`} body="This erases their contacts, addresses, history, files, leads, jobs and estimates. Customers with issued invoices can't be deleted. It can't be undone. To keep the history, archive them instead." confirm="Delete for good" />}
           </>
         )}
       >
@@ -124,32 +134,27 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
               {leads.referred.n > 0 && <p className="mt-3 text-sm text-soft">Referred {leads.referred.n} {leads.referred.n === 1 ? "lead" : "leads"}, {leads.referred.won} won.</p>}
             </Panel>
           )}
+          {jobs && (
+            <Panel title="Jobs" action={add && allowed(m, "jobs.edit") && <Link href={`/jobs/new?customer=${id}`} className="btn-plain btn-sm">Add</Link>}>
+              {jobs.length ? <ul className="space-y-2">{jobs.map((j) => <li key={j.id} className="flex items-start justify-between gap-3"><span className="min-w-0"><Link href={`/jobs/${j.id}`} className="link break-words">{j.title}</Link><span className="block text-sm text-soft">{j.number}{j.completedAt && `, ${day(j.completedAt, m.settings.timezone)}`}</span></span><JobTag status={j.status} /></li>)}</ul> : <Empty>None.</Empty>}
+            </Panel>
+          )}
+          {jobs && (
+            <Panel title="Appointments" action={add && allowed(m, "jobs.edit") && <VisitDialog small trigger="Book" title={`Book time with ${c.name}`} action={book.bind(null, subject)} values={{ title: "", notes: "", date: plusDays(today, 1), time: "09:00", minutes: 60, people: [actor.userId] }} people={crew} needsTitle save="Book" />}>
+              {visits.length ? <VisitList visits={visits.slice(0, 5)} people={crew} timeZone={m.settings.timezone} editable={edit && allowed(m, "jobs.edit")} showTitle /> : <Empty>None booked.</Empty>}
+              {visits.length > 5 && <p className="mt-2 text-sm text-soft">{visits.length - 5} earlier. They&apos;re in the history.</p>}
+            </Panel>
+          )}
+          {estimates && <Panel title="Estimates" action={add && allowed(m, "estimates.edit") && <Link href={`/estimates/new?customer=${id}`} className="btn-plain btn-sm">Add</Link>}>{estimates.length ? <EstimateList rows={estimates} /> : <Empty>None.</Empty>}</Panel>}
+          {invoices && balance && (
+            <Panel title="Invoices" action={add && allowed(m, "invoices.edit") && <Link href={`/invoices/new?customer=${id}`} className="btn-plain btn-sm">Add</Link>}>
+              {invoices.length > 0 && <p className="mb-3">{balance.owed ? <><span className="font-semibold">{money(balance.owed, m.settings.currency)}</span> to pay{balance.late > 0 && <span className="font-semibold text-bad">, {money(balance.late, m.settings.currency)} overdue</span>}</> : "Nothing to pay."}</p>}
+              {invoices.length ? <InvoiceList rows={invoices} /> : <Empty>None.</Empty>}
+            </Panel>
+          )}
           <Panel title="Photos and documents">
-            {photos.length > 0 && (
-              <ul className="mb-3 grid grid-cols-3 gap-2">
-                {photos.map((f) => (
-                  <li key={f.id}>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- private, behind a permission check and a short-lived link */}
-                    <a href={`/files/${f.id}`} target="_blank" title={f.name}><img src={`/files/${f.id}`} alt={f.name} loading="lazy" className="aspect-square w-full rounded-md border border-line object-cover" /></a>
-                    {edit && <ConfirmForm link danger action={removeFile.bind(null, f.id)} trigger="Delete" title={`Delete ${f.name}?`} body="The file is erased and can't be brought back." confirm="Delete file" />}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {others.length > 0 && (
-              <ul className="mb-3 space-y-2">
-                {others.map((f) => (
-                  <li key={f.id} className="flex items-start gap-2">
-                    <FileText size={18} className="mt-0.5 shrink-0 text-soft" aria-hidden />
-                    <div className="min-w-0 flex-1">
-                      <a href={`/files/${f.id}`} target="_blank" className="link break-words">{f.name}</a>
-                      <div className="flex gap-4 text-sm text-soft">{fileSize(f.size)}{edit && <ConfirmForm link danger action={removeFile.bind(null, f.id)} trigger="Delete" title={`Delete ${f.name}?`} body="The file is erased and can't be brought back." confirm="Delete file" />}</div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {!storageConfigured() ? <Empty>File storage isn&apos;t connected yet. Your provider can turn it on.</Empty> : edit ? <FileUpload customerId={id} /> : !files.length && <Empty>None.</Empty>}
+            <Files files={files} canDelete={() => edit} />
+            {!storageConfigured() ? <Empty>File storage isn&apos;t connected yet. Your provider can turn it on.</Empty> : edit ? <FileUpload to={{ customer: id }} /> : !files.length && <Empty>None.</Empty>}
           </Panel>
         </div>
         <Timeline subject={subject} items={timeline} today={today} timezone={m.settings.timezone} me={actor.userId} canDeleteAny={canDeleteOthers(m)} editable={edit} />

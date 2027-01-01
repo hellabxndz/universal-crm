@@ -2,7 +2,7 @@
 
 A white-label CRM and business operating system by BLING MARKETING LLC. One codebase serves every customer; each customer gets an isolated, branded workspace.
 
-**Status:** phases 1 and 2 of 9 are built. Phase 1: database, sign-in, tenant isolation, teams and roles, branding, and a first agency console. Phase 2: customer records, leads and the sales pipeline, website lead forms, and versioned workspace configuration. There are no scheduling, job, estimate or billing features yet. See the [phase plan](docs/ARCHITECTURE.md#phase-plan).
+**Status:** phases 1 to 3 of 9 are built. Phase 1: database, sign-in, tenant isolation, teams and roles, branding, and a first agency console. Phase 2: customer records, leads and the sales pipeline, website lead forms, and versioned workspace configuration. Phase 3: scheduling, jobs with a phone view for technicians, estimates customers approve and sign online, invoices, payments and a money report. Card payments need a Stripe platform account ([setup](docs/OPERATIONS.md#online-payments)) and haven't been run against a real one yet. See the [phase plan](docs/ARCHITECTURE.md#phase-plan).
 
 ## Run it
 
@@ -24,7 +24,7 @@ Open the link, set a password, sign in and set up two-step sign-in. The agency c
 
 | Command | What it covers |
 |---|---|
-| `npm test` | Isolation between workspaces, roles, sign-in, customers, leads, configuration, and a check of every table in the database. Needs an empty database named `universal_crm_test` (or `TEST_DATABASE_OWNER_URL`), which it wipes |
+| `npm test` | Isolation between workspaces, roles, sign-in, customers, leads, jobs, billing, configuration, and a check of every table in the database. Needs an empty database named `universal_crm_test` (or `TEST_DATABASE_OWNER_URL`), which it wipes |
 | `npm run test:e2e` | The whole journey in a real browser, against a running app and a disposable database |
 | `npm run typecheck`, `npm run lint` | Static checks |
 

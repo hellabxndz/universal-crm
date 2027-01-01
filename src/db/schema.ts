@@ -3,7 +3,7 @@
  * tests/catalog.test.ts fails if this file and the database disagree.
  */
 import { sql } from "drizzle-orm";
-import { bigint, boolean, customType, date, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, customType, date, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 const ts = (name: string) => timestamp(name, { withTimezone: true });
@@ -233,6 +233,8 @@ export const files = pgTable("files", {
   id: id(),
   tenantId: tenantId(),
   customerId: uuid("customer_id").notNull(),
+  jobId: uuid("job_id"),
+  phase: text("phase", { enum: ["before", "after"] }),
   name: text("name").notNull(),
   size: bigint("size", { mode: "number" }).notNull(),
   previewType: text("preview_type", { enum: ["image/png", "image/jpeg", "image/webp", "application/pdf"] }),
@@ -302,6 +304,7 @@ export const timelineEntries = pgTable("timeline_entries", {
   tenantId: tenantId(),
   customerId: uuid("customer_id"),
   leadId: uuid("lead_id"),
+  jobId: uuid("job_id"),
   kind: text("kind", { enum: ENTRY_KINDS }).notNull(),
   direction: text("direction", { enum: ["in", "out"] }),
   body: text("body").notNull(),
@@ -321,5 +324,222 @@ export const followUps = pgTable("follow_ups", {
   completedAt: ts("completed_at"),
   completedBy: uuid("completed_by"),
   createdBy: uuid("created_by"),
+  createdAt: createdAt(),
+});
+
+// ------------------------------------------------- phase 3: jobs, scheduling, estimates, invoices
+
+const cents = (name: string) => bigint(name, { mode: "number" });
+
+export const counters = pgTable("counters", { id: id(), tenantId: tenantId(), kind: text("kind", { enum: ["job", "estimate", "invoice"] }).notNull(), value: integer("value").notNull() });
+
+export const catalogItems = pgTable("catalog_items", {
+  id: id(),
+  tenantId: tenantId(),
+  kind: text("kind", { enum: ["service", "product"] }).notNull().default("service"),
+  name: text("name").notNull(),
+  description: text("description"),
+  unit: text("unit"),
+  priceCents: cents("price_cents").notNull(),
+  taxable: boolean("taxable").notNull().default(true),
+  archivedAt: ts("archived_at"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** What estimates and invoices share: the priced lines and how the total is reached. */
+const priced = () => ({
+  currency: text("currency").notNull(),
+  discountKind: text("discount_kind", { enum: ["percent", "amount"] }),
+  discountValue: cents("discount_value"),
+  taxName: text("tax_name"),
+  taxRate: integer("tax_rate").notNull().default(0),
+  subtotalCents: cents("subtotal_cents").notNull(),
+  discountCents: cents("discount_cents").notNull(),
+  taxCents: cents("tax_cents").notNull(),
+  totalCents: cents("total_cents").notNull(),
+});
+const line = () => ({
+  position: integer("position").notNull(),
+  catalogItemId: uuid("catalog_item_id"),
+  name: text("name").notNull(),
+  description: text("description"),
+  unit: text("unit"),
+  quantity: numeric("quantity", { precision: 12, scale: 3, mode: "number" }).notNull(),
+  unitPriceCents: cents("unit_price_cents").notNull(),
+  taxable: boolean("taxable").notNull(),
+  amountCents: cents("amount_cents").notNull(),
+});
+
+export const ESTIMATE_STATUSES = ["draft", "sent", "approved", "declined"] as const;
+export const estimates = pgTable("estimates", {
+  id: id(),
+  tenantId: tenantId(),
+  number: integer("number").notNull(),
+  key: text("key").notNull(),
+  customerId: uuid("customer_id"),
+  leadId: uuid("lead_id"),
+  title: text("title").notNull(),
+  preparedFor: text("prepared_for").notNull(),
+  notes: text("notes"),
+  terms: text("terms"),
+  status: text("status", { enum: ESTIMATE_STATUSES }).notNull().default("draft"),
+  revision: integer("revision").notNull().default(1),
+  validUntil: date("valid_until").notNull(),
+  ...priced(),
+  depositKind: text("deposit_kind", { enum: ["percent", "amount"] }),
+  depositValue: cents("deposit_value"),
+  depositCents: cents("deposit_cents").notNull(),
+  sentAt: ts("sent_at"),
+  decidedAt: ts("decided_at"),
+  decidedVia: text("decided_via", { enum: ["online", "staff"] }),
+  decidedBy: uuid("decided_by"),
+  declineReason: text("decline_reason"),
+  signerName: text("signer_name"),
+  signature: text("signature"),
+  signerIp: text("signer_ip"),
+  signerAgent: text("signer_agent"),
+  createdBy: uuid("created_by"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+export const estimateLines = pgTable("estimate_lines", { id: id(), tenantId: tenantId(), estimateId: uuid("estimate_id").notNull(), ...line() });
+
+export const JOB_STATUSES = ["open", "in_progress", "completed", "cancelled"] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
+export const jobs = pgTable("jobs", {
+  id: id(),
+  tenantId: tenantId(),
+  number: integer("number").notNull(),
+  customerId: uuid("customer_id").notNull(),
+  addressId: uuid("address_id"),
+  estimateId: uuid("estimate_id"),
+  title: text("title").notNull(),
+  scope: text("scope"),
+  instructions: text("instructions"),
+  customerInstructions: text("customer_instructions"),
+  estimatedMinutes: integer("estimated_minutes"),
+  status: text("status", { enum: JOB_STATUSES }).notNull().default("open"),
+  report: text("report"),
+  completedAt: ts("completed_at"),
+  completedBy: uuid("completed_by"),
+  cancelReason: text("cancel_reason"),
+  signerName: text("signer_name"),
+  signature: text("signature"),
+  signedAt: ts("signed_at"),
+  createdBy: uuid("created_by"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const appointments = pgTable("appointments", {
+  id: id(),
+  tenantId: tenantId(),
+  jobId: uuid("job_id"),
+  customerId: uuid("customer_id"),
+  leadId: uuid("lead_id"),
+  title: text("title"),
+  notes: text("notes"),
+  startsAt: ts("starts_at").notNull(),
+  endsAt: ts("ends_at").notNull(),
+  cancelledAt: ts("cancelled_at"),
+  createdBy: uuid("created_by"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+export const appointmentPeople = pgTable("appointment_people", { id: id(), tenantId: tenantId(), appointmentId: uuid("appointment_id").notNull(), userId: uuid("user_id").notNull() });
+
+export const jobChecklistItems = pgTable("job_checklist_items", {
+  id: id(),
+  tenantId: tenantId(),
+  jobId: uuid("job_id").notNull(),
+  position: integer("position").notNull(),
+  label: text("label").notNull(),
+  doneAt: ts("done_at"),
+  doneBy: uuid("done_by"),
+});
+
+export const jobTime = pgTable("job_time", {
+  id: id(),
+  tenantId: tenantId(),
+  jobId: uuid("job_id").notNull(),
+  userId: uuid("user_id"),
+  startedAt: ts("started_at").notNull().defaultNow(),
+  endedAt: ts("ended_at"),
+});
+
+export const INVOICE_STATUSES = ["draft", "issued", "void"] as const;
+export const invoices = pgTable("invoices", {
+  id: id(),
+  tenantId: tenantId(),
+  number: integer("number"),
+  key: text("key").notNull(),
+  customerId: uuid("customer_id").notNull(),
+  jobId: uuid("job_id"),
+  estimateId: uuid("estimate_id"),
+  title: text("title").notNull(),
+  billTo: text("bill_to").notNull(),
+  notes: text("notes"),
+  terms: text("terms"),
+  status: text("status", { enum: INVOICE_STATUSES }).notNull().default("draft"),
+  ...priced(),
+  paidCents: cents("paid_cents").notNull().default(0),
+  issuedOn: date("issued_on"),
+  issuedAt: ts("issued_at"),
+  remindedAt: ts("reminded_at"),
+  voidReason: text("void_reason"),
+  voidedAt: ts("voided_at"),
+  createdBy: uuid("created_by"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+export const invoiceLines = pgTable("invoice_lines", { id: id(), tenantId: tenantId(), invoiceId: uuid("invoice_id").notNull(), ...line() });
+
+export const invoiceInstallments = pgTable("invoice_installments", {
+  id: id(),
+  tenantId: tenantId(),
+  invoiceId: uuid("invoice_id").notNull(),
+  position: integer("position").notNull(),
+  label: text("label").notNull(),
+  dueOn: date("due_on").notNull(),
+  amountCents: cents("amount_cents").notNull(),
+});
+
+export const PAYMENT_METHODS = ["cash", "check", "card", "bank", "other", "online"] as const;
+export const payments = pgTable("payments", {
+  id: id(),
+  tenantId: tenantId(),
+  invoiceId: uuid("invoice_id").notNull(),
+  amountCents: cents("amount_cents").notNull(),
+  method: text("method", { enum: PAYMENT_METHODS }).notNull(),
+  receivedOn: date("received_on").notNull(),
+  reference: text("reference"),
+  recordedBy: uuid("recorded_by"),
+  provider: text("provider", { enum: ["stripe"] }),
+  providerRef: text("provider_ref"),
+  refundedCents: cents("refunded_cents").notNull().default(0),
+  refundNote: text("refund_note"),
+  createdAt: createdAt(),
+});
+
+export const paymentAccounts = pgTable("payment_accounts", {
+  id: id(),
+  tenantId: tenantId(),
+  provider: text("provider", { enum: ["stripe"] }).notNull().default("stripe"),
+  accountRef: text("account_ref").notNull(),
+  ready: boolean("ready").notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const workEvents = pgTable("work_events", {
+  id: id(),
+  tenantId: tenantId(),
+  jobId: uuid("job_id"),
+  estimateId: uuid("estimate_id"),
+  invoiceId: uuid("invoice_id"),
+  kind: text("kind").notNull(),
+  details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
+  actorUserId: uuid("actor_user_id"),
   createdAt: createdAt(),
 });

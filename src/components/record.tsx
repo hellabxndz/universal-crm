@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { planFollowUp, removeEntry, removeFollowUp } from "@/app/(workspace)/customers/actions";
-import type { FollowUp, Subject, TimelineItem } from "@/lib/customers/timeline";
-import { plusDays } from "@/lib/format";
+import type { FollowUp, NoteSubject, Subject, TimelineItem } from "@/lib/customers/timeline";
+import { money, plusDays } from "@/lib/format";
+import { METHOD } from "./document";
 import { ConfirmForm, Field, Select } from "./form";
 import { FollowUpCheck, LogForm } from "./record-client";
 import { calendarDay, when } from "./shell";
@@ -20,8 +21,11 @@ export const Empty = ({ children }: { children: React.ReactNode }) => <p classNa
 
 const KIND: Record<string, string> = { note: "Note", call: "Phone call", email: "Email", text: "Text message", visit: "Visit" };
 
-function headline(e: TimelineItem) {
+export function headline(e: TimelineItem, timezone: string) {
   const d = e.details;
+  const at = d.at ? when(new Date(String(d.at)), timezone) : "";
+  const sum = () => money(Number(d.amount ?? d.total), String(d.currency));
+  const who = Array.isArray(d.who) && d.who.length ? `, ${d.who.join(" and ")}` : "";
   switch (e.kind) {
     case "created": return d.form ? `Lead came in through "${d.form}"` : `Lead added in ${d.stage}`;
     case "stage": return `Moved from ${d.from} to ${d.to}`;
@@ -29,11 +33,31 @@ function headline(e: TimelineItem) {
     case "lost": return `Lead lost: ${d.reason}`;
     case "reopened": return `Lead reopened in ${d.stage}`;
     case "assigned": return d.to ? `Assigned to ${d.to}` : "Assignment removed";
+    case "job.created": return "Job created";
+    case "job.visit_booked": return `Visit booked for ${at}${who}`;
+    case "job.visit_changed": return d.from ? `Visit moved to ${at}${who}` : `Visit on ${at} changed${who}`;
+    case "job.visit_cancelled": return `Visit on ${at} cancelled`;
+    case "job.started": return "Work started";
+    case "job.completed": return `Job completed${d.signer ? `, signed by ${d.signer}` : ""}${d.left ? `, ${d.left} checklist ${d.left === 1 ? "step" : "steps"} not done` : ""}`;
+    case "job.signed": return `Signed off by ${d.signer}`;
+    case "job.reopened": return "Job reopened";
+    case "job.cancelled": return "Job cancelled";
+    case "estimate.created": return d.copy ? `Estimate copied from ${d.copy}` : "Estimate started";
+    case "estimate.revised": return `Estimate changed, now ${sum()}`;
+    case "estimate.sent": return `Estimate for ${sum()} sent${d.to ? ` to ${d.to}` : ""}`;
+    case "estimate.approved": return `Estimate approved by ${d.by}${d.staff ? "" : " online"}`;
+    case "estimate.declined": return `Estimate declined by ${d.by}${d.staff ? "" : " online"}`;
+    case "invoice.issued": return `Invoice for ${sum()} issued${d.to ? ` and sent to ${d.to}` : ""}`;
+    case "invoice.resent": return `Invoice sent again${d.to ? ` to ${d.to}` : ""}`;
+    case "invoice.reminded": return `Payment reminder sent to ${d.to}`;
+    case "invoice.paid": return `${sum()} received, ${METHOD[String(d.method)] ?? d.method}`;
+    case "invoice.refunded": return `${sum()} refunded`;
+    case "invoice.voided": return "Invoice voided";
     default: return KIND[e.kind] ?? e.kind;
   }
 }
 
-export function Timeline({ subject, items, today, timezone, me, canDeleteAny, editable }: { subject: Subject; items: TimelineItem[]; today: string; timezone: string; me: string; canDeleteAny: boolean; editable: boolean }) {
+export function Timeline({ subject, items, today, timezone, me, canDeleteAny, editable }: { subject: NoteSubject; items: TimelineItem[]; today: string; timezone: string; me: string; canDeleteAny: boolean; editable: boolean }) {
   return (
     <section aria-label="History">
       {editable && <div className="mb-6"><LogForm subject={subject} today={today} /></div>}
@@ -42,13 +66,13 @@ export function Timeline({ subject, items, today, timezone, me, canDeleteAny, ed
           <li key={e.id} className="border-b border-line py-4">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4">
               <p className={e.type === "entry" ? "font-semibold" : ""}>
-                {headline(e)}
+                {headline(e, timezone)}
                 {e.direction && <span className="font-normal text-soft"> {e.direction === "in" ? <ArrowDownLeft size={14} className="inline" aria-hidden /> : <ArrowUpRight size={14} className="inline" aria-hidden />} {e.direction === "in" ? "from them" : "from us"}</span>}
-                {subject.type === "customer" && e.lead_id && <> <Link href={`/leads/${e.lead_id}`} className="link text-sm">{e.lead_name}</Link></>}
+                {e.on_type && e.on_id !== subject.id && <> <Link href={`/${e.on_type}s/${e.on_id}`} className="link text-sm">{e.on_name}</Link></>}
               </p>
               <p className="text-sm text-soft">{when(e.at, timezone)}</p>
             </div>
-            {(e.body ?? e.details.note) && <p className="mt-1 max-w-prose break-words whitespace-pre-wrap">{e.body ?? e.details.note}</p>}
+            {(e.body ?? e.details.note) != null && <p className="mt-1 max-w-prose break-words whitespace-pre-wrap">{e.body ?? String(e.details.note)}</p>}
             <div className="flex items-center gap-4 text-sm text-soft">
               {e.who && <span>{e.who}</span>}
               {editable && e.type === "entry" && (e.author_id === me || canDeleteAny) && <ConfirmForm link action={removeEntry.bind(null, e.id)} trigger="Delete" title="Delete this entry?" body="It is removed from the history for everyone and can't be brought back." confirm="Delete entry" danger />}

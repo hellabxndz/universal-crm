@@ -45,6 +45,8 @@ Suspension never deletes or hides data. Agency actions appear in the customer's 
 | `src/lib/modules` | Feature registry, versioned configuration, the check every feature starts with |
 | `src/lib/customers` | Customers, duplicates and merging, timeline, follow-ups, files |
 | `src/lib/sales` | Leads, pipeline, report, website forms |
+| `src/lib/work` | Jobs, appointments, checklists, time, the schedule |
+| `src/lib/billing` | Services and prices, estimates, invoices, payments, the money report, Stripe |
 | `src/lib/storage.ts` | Private object storage (S3 protocol) |
 | `src/lib/platform` | What the agency does: create, approve, suspend |
 | `src/app` | Pages and server actions, kept thin |
@@ -60,7 +62,7 @@ What differs between customers is a document validated by `src/lib/modules/regis
 
 ## Customers and sales
 
-- Owners, administrators, managers, salespeople and receptionists can see customer and lead records. Technicians can't, in the app or the database, until phase 3 gives them the customers on their own jobs.
+- Owners, administrators, managers, salespeople and receptionists can see customer and lead records. Technicians see only the customers on jobs they are assigned to (see [Jobs](#jobs-and-the-schedule)).
 - A won lead always belongs to a customer. Lookalikes (same email, phone or name) are shown for a person to decide, and never linked automatically, because a website visitor can type anyone's email.
 - Merging moves every related row and archives the empty record. `FOLLOWS_MERGE` lists what moves, and a test compares it with the database's foreign keys.
 - The communication history holds what people log by hand. Phase 5 adds connected email, text and calls to the same timeline.
@@ -72,6 +74,30 @@ A visitor has no account, so row-level security refuses them everything. Two dat
 ### Files
 
 Browsers upload to and download from private storage directly, with links signed for one object that expire within minutes. Keys are `<workspace>/<file>`. A file appears only after the server has checked that it arrived with the promised size. Its type comes from its own bytes, and anything that isn't a known image or PDF is only offered as a download.
+
+## Jobs and the schedule
+
+- A job is the work; an appointment is a time someone goes. A job can have several, and an appointment can stand alone, such as a visit to measure. Assigning people to an appointment is what gives them the job.
+- Technicians read only the jobs and appointments they are assigned to, and those jobs' customers, addresses and files. They can clock their own time, tick steps, add photos and notes, and complete the job; a database trigger refuses any other change. Billing tables return them nothing, so no price reaches their phone. Losing the assignment ends the access.
+- Booking someone twice is allowed after a warning that names the clash, because real crews overlap.
+- A checklist is copied onto a job when it is created, so changing the template never rewrites work in progress. Completing a job keeps what was done, who did it and the customer's sign-off. A manager can reopen it.
+
+## Estimates, invoices and payments
+
+- Totals are worked out on the server in integer cents from the lines, discount and tax rate, in `src/lib/billing/math.ts`. The browser uses the same code for its preview only.
+- Lines copy the catalog's name and price. Later price changes don't alter a document that exists. An issued invoice can't be edited, only paid, refunded or voided.
+- The amount paid is the sum of payment records. No role can delete one, and a refund is kept on the payment it returns.
+- Roles: salespeople write estimates and can see invoices. Managers and above write invoices and refund. Receptionists can record a payment. Technicians see none of it.
+
+### Customers' links
+
+An estimate or invoice is opened with a long random key, without an account. The key opens that one document and nothing else, through database functions. Approving names the version the customer read; if the estimate changed since, the approval is refused and they see the new one. An approval keeps the typed name, an optional drawn signature, the time and the address it came from. A trigger stops the approved estimate from changing afterwards. This is the app's own record of consent, not a third-party e-signature certificate.
+
+### Card payments
+
+Each business connects its own Stripe account and customers pay on Stripe's page, so card details never reach this app. Amounts are set by the server. Only a signed webhook records a payment, through a database function that matches the Stripe account to the workspace and ignores repeats. See [Operations](OPERATIONS.md#online-payments) for setup.
+
+Payment reminders are sent by a person from the invoice. Automatic ones come with the job queue in phase 5.
 
 ## Design for later phases
 
@@ -129,7 +155,7 @@ A `jobs` table in PostgreSQL, claimed with `FOR UPDATE SKIP LOCKED`, with retrie
 
 ### Payments
 
-Two separate flows. The agency bills its customers through its own Stripe account. Each customer charges *their* customers through their own connected Stripe account, so the agency never holds that money. Card details are entered only on Stripe's pages. Invoices are marked paid only by verified webhooks.
+Two separate flows. Customers charging *their* customers is [built](#card-payments). The agency billing its customers, through its own Stripe account, comes with phase 8.
 
 ### Customer portal
 
@@ -141,7 +167,7 @@ End customers are not workspace members. They get a separate identity tied to on
 |---|---|---|
 | 1. Foundation (built) | Database, sign-in, isolation, roles, branding, audit log | Isolation checks in CI, self-service team management |
 | 2. Customers and sales (built) | Customers, leads, pipeline, search, duplicates | Module registry, versioned configuration |
-| 3. Work and billing | Scheduling, jobs, estimates, invoices, Stripe | Customer-configurable services and prices |
+| 3. Work and billing (built) | Scheduling, jobs, estimates, invoices, Stripe | Customer-configurable services and prices |
 | 4. Portal and people | Customer portal, employee scheduling and performance | Customer-configurable dashboards |
 | 5. Integrations and automation | Email, SMS, calls, workflow builder | Job queue, welcome emails, agency alerts |
 | 6. AI | Assistant, receptionist | AI configuration assistant, AI support |
