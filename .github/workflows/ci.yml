@@ -1,0 +1,31 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: ci, POSTGRES_DB: universal_crm_test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_OWNER_URL: postgres://os_owner:ci@localhost:5432/universal_crm_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # Migrations run as an ordinary role, as they do on managed Postgres.
+      - run: |
+          psql postgres://postgres:ci@localhost:5432/universal_crm_test \
+            -c "create role os_owner login createrole password 'ci'" \
+            -c "alter database universal_crm_test owner to os_owner"
+      - run: npx next typegen && npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

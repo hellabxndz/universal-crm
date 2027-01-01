@@ -1,0 +1,37 @@
+# BLING Business OS
+
+A white-label CRM and business operating system by BLING MARKETING LLC. One codebase serves every customer; each customer gets an isolated, branded workspace.
+
+**Status:** phase 1 of 9 is built: database, sign-in, tenant isolation, teams and roles, branding, and a first agency console. There are no customer, lead, job or billing features yet. See the [phase plan](docs/ARCHITECTURE.md#phase-plan).
+
+## Run it
+
+Needs Node 22+ and PostgreSQL 15+.
+
+```bash
+npm install
+createuser --login --createrole --pwprompt os_owner
+createdb --owner os_owner universal_crm
+cp .env.example .env.local        # set the passwords and ENCRYPTION_KEYS
+npm run db:migrate                # creates the tables and the three restricted roles
+npm run platform:create-admin -- you@agency.com "Your Name"   # prints a one-time link
+npm run dev
+```
+
+Open the link, set a password, sign in and set up two-step sign-in. The agency console is at `localhost:3000/console`; a workspace called `acme` is at `acme.localhost:3000`.
+
+## Check it
+
+| Command | What it covers |
+|---|---|
+| `npm test` | Isolation between workspaces, roles, sign-in, and a check of every table in the database. Needs an empty database named `universal_crm_test` (or `TEST_DATABASE_OWNER_URL`), which it wipes |
+| `npm run test:e2e` | The whole journey in a real browser, against a running app and a disposable database |
+| `npm run typecheck`, `npm run lint` | Static checks |
+
+CI runs all but the browser journey on every push and pull request.
+
+## Read next
+
+- [Architecture](docs/ARCHITECTURE.md): how isolation works, and how later phases plug in
+- [Operations](docs/OPERATIONS.md): deploying, backups, restoring, rotating keys
+- [CLAUDE.md](CLAUDE.md): rules for anyone changing the code
