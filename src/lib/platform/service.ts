@@ -8,9 +8,10 @@ import { ForbiddenError, UserError } from "@/lib/errors";
 import { slugProblem } from "@/lib/hosts";
 import { normalizeEmail } from "@/lib/auth/service";
 import { deliverInvitation } from "@/lib/workspace/team";
+import { defaultConfig } from "@/lib/modules/registry";
 import { isTimezone } from "@/lib/workspace/settings";
 
-const { tenants, tenantSettings, platformAuditLog, auditLog, memberships, users, invitations } = schema;
+const { tenants, tenantSettings, platformAuditLog, auditLog, memberships, users, invitations, configVersions } = schema;
 
 /** Agency staff with a verified second step. Built only by requirePlatform in src/lib/auth/context.ts. */
 export type PlatformActor = { userId: string; role: "admin" | "staff" };
@@ -42,6 +43,8 @@ export async function createWorkspace(actor: PlatformActor, raw: z.input<typeof 
     return await platformDb().transaction(async (tx) => {
       const [t] = await tx.insert(tenants).values({ slug: input.slug, legalName: input.legalName, industry: input.industry, createdBy: actor.userId }).returning({ id: tenants.id });
       await tx.insert(tenantSettings).values({ tenantId: t!.id, displayName: input.displayName || input.legalName.slice(0, 80), timezone: input.timezone });
+      await tx.insert(configVersions).values({ tenantId: t!.id, version: 1, document: defaultConfig(), source: "setup", summary: "Starting setup", createdBy: actor.userId });
+      await tx.update(tenantSettings).set({ configVersion: 1 }).where(eq(tenantSettings.tenantId, t!.id));
       await record(tx, actor, t!.id, "workspace.created", { slug: input.slug, industry: input.industry });
       return t!.id;
     });

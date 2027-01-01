@@ -10,6 +10,7 @@ import { mkdirSync } from "node:fs";
 import { config } from "dotenv";
 import { chromium, type Page } from "playwright";
 import { currentStep, totpAt } from "../src/lib/auth/totp";
+import { salesJourney } from "./e2e-sales";
 
 config({ path: [".env.local", ".env"], quiet: true });
 const root = `http://${process.env.ROOT_DOMAIN}`;
@@ -24,7 +25,7 @@ async function main() {
   const problems: string[] = [];
   const person = async (mobile = false) => {
     const page = await (await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 860 } })).newPage();
-    page.setDefaultTimeout(15_000);
+    page.setDefaultTimeout(8_000);
     page.on("pageerror", (e) => problems.push(`${page.url()}: ${e.message}`));
     page.on("console", (m) => m.type() === "error" && !/status of 404/.test(m.text()) && problems.push(`${page.url()}: ${m.text()}`));
     return page;
@@ -140,6 +141,9 @@ async function main() {
     await shot(intruder, "08-branded-sign-in");
     for (const p of ["/console", "/console/new"]) assert.equal((await intruder.goto(rivalUrl + p))?.status(), 404);
     step("another customer's owner is refused at Acme, even carrying a valid session, and can't see the console");
+
+    await intruder.goto(`${rivalUrl}/login`);
+    await salesJourney({ owner, technician: tess, rival: intruder, url: acmeUrl, rivalUrl, person, shot, step }).catch(async (e) => { await shot(owner, "failed"); throw e; });
 
     await agency.getByRole("row", { name: acme }).getByRole("link").click();
     await click(agency, "Make read-only");

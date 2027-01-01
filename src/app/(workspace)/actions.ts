@@ -5,7 +5,10 @@ import { ROLES, type Role } from "@/db/schema";
 import { z } from "zod";
 import { field, run, type ActionState } from "@/lib/action";
 import { requireActor } from "@/lib/auth/context";
+import { restoreConfig, savePipeline, setModule, type PipelineInput } from "@/lib/modules/config";
+import { MODULE_KEYS } from "@/lib/modules/registry";
 import { enforceLimits } from "@/lib/rate-limit";
+import { saveForm, setFormEnabled } from "@/lib/sales/forms";
 import { removeLogo, setLogo, setRequireMfa, updateSettings } from "@/lib/workspace/settings";
 import { changeRole, deactivate, invite, reactivate, revokeInvitation } from "@/lib/workspace/team";
 
@@ -82,6 +85,49 @@ export async function saveMfaRule(required: boolean, _: ActionState, fd: FormDat
   return run(async () => {
     const actor = await requireActor("settings.security");
     await setRequireMfa(actor, required, actor.member.session.hasMfa);
+    refresh();
+  });
+}
+
+const Typed = z.array(z.object({ key: z.string().optional(), name: z.string() })).max(100);
+const Pipeline = z.object({ stages: Typed, sources: Typed, lostReasons: Typed });
+
+export async function savePipelineSetup(version: number, input: PipelineInput): Promise<ActionState> {
+  return run(async () => {
+    await savePipeline(await requireActor("config.manage"), Pipeline.parse(input), z.number().int().parse(version));
+    refresh();
+    return { message: "Saved." };
+  });
+}
+
+export async function switchFeature(module: string, on: boolean, _: ActionState, fd: FormData) {
+  void fd;
+  return run(async () => {
+    await setModule(await requireActor("config.manage"), z.enum(MODULE_KEYS).parse(module), on === true);
+    refresh();
+  });
+}
+
+export async function restoreSetup(version: number, _: ActionState, fd: FormData) {
+  void fd;
+  return run(async () => {
+    await restoreConfig(await requireActor("config.manage"), z.number().int().parse(version));
+    refresh();
+  });
+}
+
+export async function saveLeadForm(id: string | null, _: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireActor("config.manage");
+    await saveForm(actor, { name: field(fd, "name"), heading: field(fd, "heading"), source: field(fd, "source"), assignedTo: field(fd, "assignedTo") }, id ? uuid(id) : undefined);
+    refresh();
+  });
+}
+
+export async function switchLeadForm(id: string, on: boolean, _: ActionState, fd: FormData) {
+  void fd;
+  return run(async () => {
+    await setFormEnabled(await requireActor("config.manage"), uuid(id), on === true);
     refresh();
   });
 }

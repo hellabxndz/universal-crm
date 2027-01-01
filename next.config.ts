@@ -8,10 +8,11 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["*.localhost"],
   async headers() {
     return [
+      // Everything except public lead forms, which customers embed in their own websites.
+      { source: "/((?!f/).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
       {
         source: "/:path*",
         headers: [
-          { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },

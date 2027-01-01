@@ -42,8 +42,36 @@ Suspension never deletes or hides data. Agency actions appear in the customer's 
 | `src/db` | Connections, `withTenant`, typed schema, migration runner |
 | `src/lib/auth` | Passwords (scrypt), sessions, two-step sign-in, invitations, request context |
 | `src/lib/workspace` | What a customer's team does: team, settings, activity |
+| `src/lib/modules` | Feature registry, versioned configuration, the check every feature starts with |
+| `src/lib/customers` | Customers, duplicates and merging, timeline, follow-ups, files |
+| `src/lib/sales` | Leads, pipeline, report, website forms |
+| `src/lib/storage.ts` | Private object storage (S3 protocol) |
 | `src/lib/platform` | What the agency does: create, approve, suspend |
 | `src/app` | Pages and server actions, kept thin |
+
+## Configuration
+
+What differs between customers is a document validated by `src/lib/modules/registry.ts`, never code.
+
+- **Module**: a feature area with a manifest: dependencies, permissions, navigation and a schema for its settings. Turning one off hides it, refuses its actions and keeps its data.
+- **Version**: each change adds an immutable row to `config_versions`; `tenant_settings.config_version` says which is live. Going back points at an earlier row. Change and live version are written together with the activity log.
+- **Change**: a typed operation (`ConfigChange`). People use these today; templates and the AI assistant will use the same ones.
+- Removing a stage is refused while open leads are in it. A lock held by anything that places a lead makes that hold under concurrent use. Removed sources and lost reasons are retired, so old records keep their label.
+
+## Customers and sales
+
+- Owners, administrators, managers, salespeople and receptionists can see customer and lead records. Technicians can't, in the app or the database, until phase 3 gives them the customers on their own jobs.
+- A won lead always belongs to a customer. Lookalikes (same email, phone or name) are shown for a person to decide, and never linked automatically, because a website visitor can type anyone's email.
+- Merging moves every related row and archives the empty record. `FOLLOWS_MERGE` lists what moves, and a test compares it with the database's foreign keys.
+- The communication history holds what people log by hand. Phase 5 adds connected email, text and calls to the same timeline.
+
+### Website forms
+
+A visitor has no account, so row-level security refuses them everything. Two database functions are the only way in: `app.public_form` returns a live form's heading, and `app.capture_lead` adds one lead to that form's workspace. The form's key is public and grants nothing else. Submissions are validated, rate-limited per address and per form, and repeated ones are ignored.
+
+### Files
+
+Browsers upload to and download from private storage directly, with links signed for one object that expire within minutes. Keys are `<workspace>/<file>`. A file appears only after the server has checked that it arrived with the promised size. Its type comes from its own bytes, and anything that isn't a known image or PDF is only offered as a download.
 
 ## Design for later phases
 
@@ -51,15 +79,10 @@ None of this section is built. It fixes the decisions later phases depend on.
 
 ### Modules, templates and configuration
 
-- **Module**: a feature area in code (`customers`, `jobs`, `invoicing`, `ai_receptionist`) with a manifest: key, dependencies, permissions, navigation, and a Zod schema for its settings.
 - **Industry template**: data, not code. A versioned bundle of enabled modules, pipeline stages, custom fields, record types, services, checklists, automations and dashboard layout. A new industry is a new bundle.
 - **Custom records**: industry-specific things such as roof inspections, equipment or vehicles are record types defined in configuration, with values validated on write and stored as JSONB next to typed core columns.
-- **Configuration version**: each workspace points at one immutable, validated version. Every change, by a person, a template or AI, creates a new version from a patch. Rolling back points at an earlier version.
 
-```
-config_versions (tenant_id, version, document jsonb, patch jsonb, source, created_by, approved_by, created_at)
-tenants         + config_version, template_key, template_version, release_channel
-```
+`tenants` gains `template_key`, `template_version` and `release_channel`.
 
 ### AI that changes configuration
 
@@ -112,16 +135,12 @@ Two separate flows. The agency bills its customers through its own Stripe accoun
 
 End customers are not workspace members. They get a separate identity tied to one contact in one workspace, a separate session type and database role, and sign in with emailed links.
 
-### Files
-
-Private object storage, keys prefixed by workspace, short-lived signed links issued after a permission check. Logos are the only files kept in the database.
-
 ## Phase plan
 
 | Phase | From the product brief | Added by the self-service brief |
 |---|---|---|
 | 1. Foundation (built) | Database, sign-in, isolation, roles, branding, audit log | Isolation checks in CI, self-service team management |
-| 2. Customers and sales | Customers, leads, pipeline, search, duplicates | Module registry, versioned configuration |
+| 2. Customers and sales (built) | Customers, leads, pipeline, search, duplicates | Module registry, versioned configuration |
 | 3. Work and billing | Scheduling, jobs, estimates, invoices, Stripe | Customer-configurable services and prices |
 | 4. Portal and people | Customer portal, employee scheduling and performance | Customer-configurable dashboards |
 | 5. Integrations and automation | Email, SMS, calls, workflow builder | Job queue, welcome emails, agency alerts |

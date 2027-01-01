@@ -2,10 +2,11 @@ import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { INSUFFICIENT_PRIVILEGE, pgErrorCode } from "@/db";
+import type { Match } from "./customers/duplicates";
 import { UserError } from "./errors";
 import { errorFields, log } from "./log";
 
-export type ActionState = { ok?: true; message?: string; error?: string; link?: string; codes?: string[]; setup?: { secret: string; qr: string } } | null;
+export type ActionState = { ok?: true; message?: string; error?: string; link?: string; codes?: string[]; setup?: { secret: string; qr: string }; matches?: Match[] } | null;
 export type Action = (prev: ActionState, fd: FormData) => Promise<ActionState>;
 
 /** Turns expected failures into messages. Anything unexpected is logged and never shown in detail. */
