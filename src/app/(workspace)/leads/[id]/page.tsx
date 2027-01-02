@@ -64,7 +64,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           <MatchList matches={matches}>{(c) => <ConfirmForm small action={linkTo.bind(null, id, c.id)} trigger="Link" title={`Link to ${c.name}?`} body="This lead and its history will show on their record." confirm="Link" cancel="Cancel" />}</MatchList>
         </section>
       )}
-      <div className="mt-8 grid gap-x-12 gap-y-8 lg:grid-cols-[20rem_1fr]">
+      <div className="lead-record mt-8 grid gap-5 lg:grid-cols-[20rem_minmax(0,1fr)]">
         <div>
           <Panel title="Details">
             <dl className="space-y-3">

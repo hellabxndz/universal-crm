@@ -20,7 +20,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const cash = (c: number) => money(c, m.settings.currency);
   const rate = (x: { won: number; lost: number }) => { const c = conversion(x); return c === null ? "None closed" : `${c}%`; };
   const breakdown = (title: string, first: string, rows: ReportRow[]) => (
-    <section className="mt-10">
+    <section className="lead-report-panel mt-6">
       <h2 className="mb-3 font-semibold">{title}</h2>
       {rows.length ? (
         <div className="overflow-x-auto">
@@ -41,21 +41,23 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
         <label className="text-sm font-semibold">To<input type="date" name="to" defaultValue={to} max={today} className="input mt-1 font-normal" /></label>
         <button className="btn-plain">Show</button>
       </Form>
-      <dl className="grid grid-cols-2 gap-x-10 gap-y-5 sm:grid-cols-5">
+      <dl className="lead-metrics lead-report-metrics" aria-label="Lead report summary">
         {[["New leads", r.total.created], ["Won", r.total.won], ["Lost", r.total.lost], ["Conversion", rate(r.total)], ["Won value", cash(r.total.wonCents)]].map(([k, v]) => (
-          <div key={k}><dt className="text-sm text-soft">{k}</dt><dd className="text-2xl font-semibold tracking-tight">{v}</dd></div>
+          <div className="lead-metric" key={k}><dt>{k}</dt><dd>{v}</dd></div>
         ))}
       </dl>
       <p className="mt-3 text-sm text-soft">{calendarDay(from)} to {calendarDay(to)}. Conversion is won leads out of all leads closed in the period. Won value uses each lead&apos;s estimated value.</p>
       {breakdown("By source", "Source", r.bySource)}
       {breakdown("By salesperson", "Assigned to", r.byPerson)}
-      <section className="mt-10">
+      <section className="lead-report-panel mt-6">
         <h2 className="mb-3 font-semibold">Why leads were lost</h2>
         {r.lostReasons.length ? (
+          <div className="overflow-x-auto">
           <table className="table [&_td:not(:first-child)]:text-right [&_th:not(:first-child)]:text-right">
             <thead><tr><th>Reason</th><th>Leads</th><th>Estimated value</th></tr></thead>
             <tbody>{r.lostReasons.map((x) => <tr key={x.name}><td>{x.name}</td><td>{x.n}</td><td>{cash(x.cents)}</td></tr>)}</tbody>
           </table>
+          </div>
         ) : <p className="text-soft">None lost in this period.</p>}
       </section>
     </>
