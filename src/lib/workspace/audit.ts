@@ -12,13 +12,13 @@ const { auditLog, users } = schema;
 export const writeAudit = (tx: Tx, actor: Actor, action: string, e: { entityType?: string; entityId?: string; details?: Record<string, unknown> } = {}) =>
   tx.insert(auditLog).values({ tenantId: actor.tenantId, actorUserId: actor.userId, action, ip: actor.ip, ...e });
 
-export const listActivity = (actor: Actor, before?: number, limit = 50) =>
+export const listActivity = (actor: Actor, before?: number, limit = 50, person?: string) =>
   withTenant(actor, (tx) =>
     tx
       .select({ id: auditLog.id, action: auditLog.action, details: auditLog.details, kind: auditLog.actorKind, ip: auditLog.ip, at: auditLog.createdAt, who: users.name })
       .from(auditLog)
       .leftJoin(users, eq(users.id, auditLog.actorUserId))
-      .where(and(before ? lt(auditLog.id, before) : undefined))
+      .where(and(before ? lt(auditLog.id, before) : undefined, person ? eq(auditLog.actorUserId, person) : undefined))
       .orderBy(desc(auditLog.id))
       .limit(limit),
   );

@@ -18,9 +18,9 @@ const jobFields = (fd: FormData) => ({
   title: field(fd, "title"), addressId: field(fd, "addressId"), scope: field(fd, "scope"), instructions: field(fd, "instructions"), customerInstructions: field(fd, "customerInstructions"), estimatedHours: field(fd, "estimatedHours"),
 });
 
-export async function addJob(customerId: string, estimateId: string | null, _: ActionState, fd: FormData) {
+export async function addJob(customerId: string, from: { estimate?: string; request?: string }, _: ActionState, fd: FormData) {
   return run(async () => {
-    const id = await createJob(await requireActor("jobs.edit"), uuid(customerId), jobFields(fd), { estimateId: estimateId && uuid(estimateId), checklist: field(fd, "checklist") || undefined });
+    const id = await createJob(await requireActor("jobs.edit"), uuid(customerId), jobFields(fd), { estimateId: from.estimate && uuid(from.estimate), requestId: from.request && uuid(from.request), checklist: field(fd, "checklist") || undefined });
     refresh();
     redirect(`/jobs/${id}`);
   });
@@ -66,7 +66,7 @@ const visit = (fd: FormData) => ({ title: field(fd, "title"), notes: field(fd, "
 function outcome(r: Booking, timeZone: string) {
   if (!("conflicts" in r)) return refresh();
   const at = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "numeric", minute: "2-digit" }).format(d);
-  return { conflicts: r.conflicts.map((c) => `${c.person}: ${c.title}, ${at(c.startsAt)} to ${at(c.endsAt)}`) };
+  return { conflicts: r.conflicts.map((c) => ("away" in c ? `${c.person}: ${c.away}` : `${c.person}: ${c.title}, ${at(c.startsAt)} to ${at(c.endsAt)}`)) };
 }
 
 export async function book(target: Target, _: ActionState, fd: FormData) {

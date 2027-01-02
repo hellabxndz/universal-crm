@@ -4,7 +4,7 @@ import { pgErrorCode, schema, UNIQUE_VIOLATION, withTenant, type Tx } from "@/db
 import { ForbiddenError, UserError } from "@/lib/errors";
 import { can, type Permission } from "@/lib/permissions";
 import { writeAudit, type Actor } from "@/lib/workspace/audit";
-import { applyChanges, Config, ConfigChange, defaultConfig, keyFor, moduleOf, moduleOn, MODULES, type BillingSettings, type ModuleKey, type Option } from "./registry";
+import { applyChanges, Config, ConfigChange, defaultConfig, keyFor, moduleOf, moduleOn, MODULES, type BillingSettings, type PortalSettings, type ModuleKey, type Option } from "./registry";
 
 const { configVersions, tenantSettings, leads, users } = schema;
 const STALE = "Someone else changed the setup while you were editing. Reload the page and try again.";
@@ -185,4 +185,12 @@ export const saveBilling = (actor: Actor, { usualTax, ...input }: BillingInput, 
     const keys = keysFor(c.modules.billing.settings.taxRates, input.taxRates);
     const taxRates = input.taxRates.map((t, i) => ({ key: keys[i]!, name: t.name.trim(), rate: t.rate }));
     return { changes: [{ op: "set_settings", module: "billing", settings: { ...input, taxRates, defaultTax: usualTax === null ? null : (taxRates[usualTax]?.key ?? null) } }], summary: "Changed estimate and invoice settings" };
+  }, expected);
+
+export type PortalInput = Omit<PortalSettings, "visitTypes"> & { visitTypes: { key?: string; name: string; minutes: number }[] };
+export const savePortal = (actor: Actor, input: PortalInput, expected: number) =>
+  changeConfig(actor, (c) => {
+    const kept = input.visitTypes.map((v) => ({ ...v, name: v.name.trim() })).filter((v) => v.name);
+    const keys = keysFor(c.modules.portal.settings.visitTypes, kept);
+    return { changes: [{ op: "set_settings", module: "portal", settings: { ...input, visitTypes: kept.map((v, i) => ({ key: keys[i]!, name: v.name, minutes: v.minutes })) } }], summary: "Changed customer portal settings" };
   }, expected);

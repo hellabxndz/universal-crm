@@ -16,6 +16,7 @@ export default defineConfig({
       DATABASE_APP_URL: as("os_app"),
       DATABASE_AUTH_URL: as("os_auth"),
       DATABASE_PLATFORM_URL: as("os_platform"),
+      DATABASE_PORTAL_URL: as("os_portal"),
       ROOT_DOMAIN: "crm.test",
       ENCRYPTION_KEYS: `t1:${Buffer.alloc(32, 7).toString("base64")}`,
       RESEND_API_KEY: "",

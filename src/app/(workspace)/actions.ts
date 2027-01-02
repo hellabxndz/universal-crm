@@ -7,7 +7,7 @@ import { z } from "zod";
 import { field, run, type ActionState } from "@/lib/action";
 import { requireActor } from "@/lib/auth/context";
 import { connectStripe, disconnectStripe } from "@/lib/billing/stripe";
-import { restoreConfig, saveBilling, saveChecklists, savePipeline, setModule, type BillingInput, type ChecklistInput, type PipelineInput } from "@/lib/modules/config";
+import { restoreConfig, saveBilling, saveChecklists, savePipeline, savePortal, setModule, type BillingInput, type ChecklistInput, type PipelineInput, type PortalInput } from "@/lib/modules/config";
 import { MODULE_KEYS } from "@/lib/modules/registry";
 import { enforceLimits } from "@/lib/rate-limit";
 import { saveForm, setFormEnabled } from "@/lib/sales/forms";
@@ -119,6 +119,18 @@ const Billing = z.object({
 export async function saveBillingSetup(version: number, input: BillingInput): Promise<ActionState> {
   return run(async () => {
     await saveBilling(await requireActor("config.manage"), Billing.parse(input), z.number().int().parse(version));
+    refresh();
+    return { message: "Saved." };
+  });
+}
+
+const Portal = z.object({
+  welcome: z.string().max(5000), noticeHours: z.number("Enter how much notice you need, in hours."), daysAhead: z.number("Enter how far ahead customers can book, in days."),
+  visitTypes: z.array(z.object({ key: z.string().optional(), name: z.string().max(200), minutes: z.number() })).max(100),
+});
+export async function savePortalSetup(version: number, input: PortalInput): Promise<ActionState> {
+  return run(async () => {
+    await savePortal(await requireActor("config.manage"), Portal.parse(input), z.number().int().parse(version));
     refresh();
     return { message: "Saved." };
   });

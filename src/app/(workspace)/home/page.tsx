@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CircleCheck, Circle } from "lucide-react";
+import { TaskRow } from "@/components/people";
 import { FollowUpRow } from "@/components/record";
 import { visitHref, visitTime } from "@/components/work";
 import { day, PageTitle } from "@/components/shell";
@@ -9,6 +10,9 @@ import { approvedWaiting } from "@/lib/billing/estimates";
 import { overdueCount } from "@/lib/billing/invoices";
 import { myFollowUps } from "@/lib/customers/timeline";
 import { todayIn } from "@/lib/format";
+import { teamTimeOff } from "@/lib/people/hours";
+import { tasksDue } from "@/lib/people/tasks";
+import { inboxCounts } from "@/lib/portal/staff";
 import { can, ROLE_INFO } from "@/lib/permissions";
 import { listJobs, runningClock } from "@/lib/work/jobs";
 import { listSchedule } from "@/lib/work/schedule";
@@ -25,12 +29,17 @@ export default async function HomePage() {
   const due = allowed(m, "customers.view") ? await myFollowUps(readerOf(m), today) : null;
   const actor = readerOf(m);
   const works = allowed(m, "jobs.view");
-  const [visits, running, unscheduled, approved, overdue] = await Promise.all([
+  const [visits, running, unscheduled, approved, overdue, tasks, inbox, off] = await Promise.all([
     works ? listSchedule(actor, today, today, actor.userId) : null, works ? runningClock(actor) : null, allowed(m, "jobs.edit") ? listJobs(actor, "unscheduled") : null,
     allowed(m, "estimates.edit") ? approvedWaiting(actor) : 0, allowed(m, "invoices.edit") ? overdueCount(actor) : 0,
+    allowed(m, "staff.own") ? tasksDue(actor, today) : [], allowed(m, "portal.use") ? inboxCounts(actor) : { requests: 0, messages: 0 }, allowed(m, "staff.manage") ? teamTimeOff(actor) : null,
   ]);
   const jobsWaiting = unscheduled?.total ?? 0;
+  const decide = (off?.waiting ?? []).filter((t) => m.role === "owner" || t.userId !== actor.userId).length;
   const waiting = [
+    inbox.requests > 0 && { href: "/inbox", text: `${inbox.requests} new ${inbox.requests === 1 ? "request" : "requests"} from customers` },
+    inbox.messages > 0 && { href: "/inbox?view=messages", text: `${inbox.messages} ${inbox.messages === 1 ? "customer" : "customers"} wrote to you` },
+    decide > 0 && { href: "/team/time-off", text: `${decide} time off ${decide === 1 ? "request" : "requests"} to answer` },
     approved > 0 && { href: "/estimates?view=approved", text: `${approved} approved ${approved === 1 ? "estimate has" : "estimates have"} no job or invoice yet` },
     jobsWaiting > 0 && { href: "/jobs?view=unscheduled", text: `${jobsWaiting} ${jobsWaiting === 1 ? "job needs" : "jobs need"} a date` },
     overdue > 0 && { href: "/invoices?view=overdue", text: `${overdue} ${overdue === 1 ? "invoice is" : "invoices are"} overdue` },
@@ -62,6 +71,7 @@ export default async function HomePage() {
         </section>
       )}
       {waiting.length > 0 && <section className="mb-10"><h2 className="mb-2 font-semibold">Waiting for someone</h2><ul className="space-y-1">{waiting.map((w) => <li key={w.href}><Link href={w.href} className="link">{w.text}</Link></li>)}</ul></section>}
+      {tasks.length > 0 && <section className="mb-10"><h2 className="mb-2 font-semibold">Your tasks</h2><ul className="divide-y divide-line border-y border-line">{tasks.map((t) => <TaskRow key={t.id} t={t} today={today} me={actor.userId} editable={m.status === "active"} />)}</ul></section>}
       {due && (
         <section className="mb-10">
           <h2 className="mb-2 font-semibold">Follow-ups due</h2>

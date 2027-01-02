@@ -69,7 +69,7 @@ export function JobFields({ values: v, addresses, checklists }: { values?: Parti
       <Field label="What the job is" name="title" required maxLength={160} defaultValue={v?.title} placeholder="Replace kitchen faucet" />
       <Select label="Where" name="addressId" defaultValue={v?.addressId ?? ""} hint={addresses.length ? undefined : "Add an address on the customer's record to choose it here."}
         options={[["", "No address"], ...addresses.map((a) => [a.id, [a.label, a.line1, a.city].filter(Boolean).join(", ")] as const)]} />
-      <TextArea label="Work to do" name="scope" rows={5} maxLength={10000} defaultValue={v?.scope ?? ""} />
+      <TextArea label="Work to do" name="scope" rows={5} maxLength={10000} defaultValue={v?.scope ?? ""} hint="The customer can read this on their work order and in the customer portal." />
       <TextArea label="What the customer asked for" name="customerInstructions" maxLength={5000} defaultValue={v?.customerInstructions ?? ""} placeholder="Call before arriving, keep the dog inside" />
       <TextArea label="Notes for the crew" name="instructions" maxLength={5000} defaultValue={v?.instructions ?? ""} hint="Tools, parts and anything the customer shouldn't see. Never printed on their copy." />
       <div className="max-w-44"><Field label="Estimated hours" name="estimatedHours" inputMode="decimal" defaultValue={v?.estimatedMinutes ? String(Math.round(v.estimatedMinutes / 0.6) / 100) : ""} /></div>

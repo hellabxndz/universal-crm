@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { ActionState } from "@/lib/action";
 import type { FileTarget } from "@/lib/customers/files";
 import type { NoteSubject } from "@/lib/customers/timeline";
-import { beginUpload, checkFollowUp, completeUpload, logEntry } from "@/app/(workspace)/customers/actions";
+import { beginUpload, completeUpload, logEntry } from "@/app/(workspace)/customers/actions";
 import { Form, Select, Submit, TextArea } from "./form";
 
 const KINDS = [["note", "Note"], ["call", "Phone call"], ["email", "Email"], ["text", "Text message"], ["visit", "Visit"]] as const;
@@ -27,14 +27,15 @@ export function LogForm({ subject, today }: { subject: NoteSubject; today: strin
   );
 }
 
-export function FollowUpCheck({ id, done, title, disabled }: { id: string; done: boolean; title: string; disabled?: boolean }) {
+/** A tick that saves itself. */
+export function DoneCheck({ action, done, title, disabled }: { action: (done: boolean) => Promise<ActionState>; done: boolean; title: string; disabled?: boolean }) {
   const [shown, setShown] = useOptimistic(done);
   const [error, setError] = useState<string>();
   const [, start] = useTransition();
   return (
     <>
       <input type="checkbox" className="mt-1 size-4 shrink-0 accent-(--brand-ink)" checked={shown} disabled={disabled} aria-label={`Done: ${title}`}
-        onChange={(e) => { const next = e.target.checked; start(async () => { setShown(next); setError((await checkFollowUp(id, next))?.error); }); }} />
+        onChange={(e) => { const next = e.target.checked; start(async () => { setShown(next); setError((await action(next))?.error); }); }} />
       {error && <span role="alert" className="text-sm text-bad">{error}</span>}
     </>
   );

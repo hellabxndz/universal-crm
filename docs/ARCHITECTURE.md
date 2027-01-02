@@ -20,8 +20,9 @@ Limits of this design: the application is trusted to say which person is acting.
 | `os_app` | Everything inside a workspace | Password hashes, sessions, two-step secrets, other workspaces |
 | `os_auth` | Sign-in, sessions, accepting invitations | Workspace activity and business data |
 | `os_platform` | Agency console | Business data, activity logs, sessions, password hashes |
+| `os_portal` | The customer portal | Anything but chosen columns of the signed-in customer's own records. It changes things only through the `app.portal_*` functions |
 
-The app refuses to start if any of the three runtime connections uses a stronger role. Agency staff therefore can't browse a customer's records. Support access, when it is built, will be granted by the customer, time-limited and logged.
+The app refuses to start if any of the four runtime connections uses a stronger role. Agency staff therefore can't browse a customer's records. Support access, when it is built, will be granted by the customer, time-limited and logged.
 
 ### Workspace status
 
@@ -45,6 +46,8 @@ Suspension never deletes or hides data. Agency actions appear in the customer's 
 | `src/lib/modules` | Feature registry, versioned configuration, the check every feature starts with |
 | `src/lib/customers` | Customers, duplicates and merging, timeline, follow-ups, files |
 | `src/lib/sales` | Leads, pipeline, report, website forms |
+| `src/lib/people` | Working hours, time off, tasks, performance, handing work over |
+| `src/lib/portal` | The customer portal: `staff.ts` for the team's side, `customer.ts` for the customer's |
 | `src/lib/work` | Jobs, appointments, checklists, time, the schedule |
 | `src/lib/billing` | Services and prices, estimates, invoices, payments, the money report, Stripe |
 | `src/lib/storage.ts` | Private object storage (S3 protocol) |
@@ -98,6 +101,24 @@ An estimate or invoice is opened with a long random key, without an account. The
 Each business connects its own Stripe account and customers pay on Stripe's page, so card details never reach this app. Amounts are set by the server. Only a signed webhook records a payment, through a database function that matches the Stripe account to the workspace and ignores repeats. See [Operations](OPERATIONS.md#online-payments) for setup.
 
 Payment reminders are sent by a person from the invoice. Automatic ones come with the job queue in phase 5.
+
+## People
+
+- A manager sets each person's usual week. Booking someone outside it, or while they are off, warns and names the reason, the same way a clash does.
+- People ask for time off and a manager or above answers. Nobody except an owner can decide their own; the database refuses it too. A technician sees only their own hours, time off, tasks and numbers.
+- Tasks are for the team. Follow-ups stay on a customer. Both appear in one list.
+- Performance is counted from the records when the page opens, never stored, so it can't drift from the work. Each person can see their own numbers.
+- Handing over moves someone's open leads, tasks, follow-ups and coming visits to one person. Finished work keeps the name of who did it.
+
+## Customer portal
+
+A customer is not a workspace member, and their session can't open the workspace.
+
+- **Identity.** A portal account is one email address for one customer in one workspace. Only the team creates one. The same person dealing with two businesses has two unrelated accounts.
+- **Signing in.** A single-use link, emailed on request (30 minutes) or made by the team (7 days). The link opens a page with a button, so a mail scanner that follows links doesn't use it up. The sign-in page gives the same answer whether or not an address has access. Sessions last 60 days, or 14 without use, and end at once when access is removed.
+- **Reading and changing.** `withPortal` passes the database a hash of the session and nothing else. The database works out the customer from it on every query, so there is no customer or workspace id to forge. Row policies limit it to that customer's records, column grants leave out internal notes, costs and tags, and drafts stay hidden. It can't write to any table; changes go through `app.portal_*` functions. A photo or file is hidden until someone on the team shares it.
+- **Booking.** Off until the business lists the kinds of visit customers can book and marks who can be booked. The free times come from those people's hours, time off and visits, and are checked again under a lock when the customer confirms.
+- **Signing.** A signed document keeps its exact text, the typed name, the optional drawing, the time and the address it came from, and can't be changed afterwards. Like an estimate's approval, it is the app's own record of consent.
 
 ## Design for later phases
 
@@ -157,10 +178,6 @@ A `jobs` table in PostgreSQL, claimed with `FOR UPDATE SKIP LOCKED`, with retrie
 
 Two separate flows. Customers charging *their* customers is [built](#card-payments). The agency billing its customers, through its own Stripe account, comes with phase 8.
 
-### Customer portal
-
-End customers are not workspace members. They get a separate identity tied to one contact in one workspace, a separate session type and database role, and sign in with emailed links.
-
 ## Phase plan
 
 | Phase | From the product brief | Added by the self-service brief |
@@ -168,8 +185,8 @@ End customers are not workspace members. They get a separate identity tied to on
 | 1. Foundation (built) | Database, sign-in, isolation, roles, branding, audit log | Isolation checks in CI, self-service team management |
 | 2. Customers and sales (built) | Customers, leads, pipeline, search, duplicates | Module registry, versioned configuration |
 | 3. Work and billing (built) | Scheduling, jobs, estimates, invoices, Stripe | Customer-configurable services and prices |
-| 4. Portal and people | Customer portal, employee scheduling and performance | Customer-configurable dashboards |
-| 5. Integrations and automation | Email, SMS, calls, workflow builder | Job queue, welcome emails, agency alerts |
+| 4. Portal and people (built) | Customer portal, employee scheduling and performance | Customer-configurable online booking |
+| 5. Integrations and automation | Email, SMS, calls, workflow builder | Job queue, welcome emails, agency alerts, customer-configurable dashboards |
 | 6. AI | Assistant, receptionist | AI configuration assistant, AI support |
 | 7. Industry templates | The seven industries | Automatic template selection |
 | 8. CRM Factory | Agency administration, custom domains, delivery tracking | Orders, automatic provisioning, licenses, billing, staged rollout |

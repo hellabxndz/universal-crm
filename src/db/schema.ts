@@ -3,7 +3,7 @@
  * tests/catalog.test.ts fails if this file and the database disagree.
  */
 import { sql } from "drizzle-orm";
-import { bigint, boolean, customType, date, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, customType, date, integer, jsonb, numeric, pgTable, smallint, text, time, timestamp, uuid } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 const ts = (name: string) => timestamp(name, { withTimezone: true });
@@ -136,7 +136,7 @@ export const auditLog = pgTable("audit_log", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
   tenantId: uuid("tenant_id").notNull(),
   actorUserId: uuid("actor_user_id"),
-  actorKind: text("actor_kind", { enum: ["member", "agency", "system"] }).notNull().default("member"),
+  actorKind: text("actor_kind", { enum: ["member", "agency", "system", "customer"] }).notNull().default("member"),
   action: text("action").notNull(),
   entityType: text("entity_type"),
   entityId: text("entity_id"),
@@ -240,6 +240,7 @@ export const files = pgTable("files", {
   previewType: text("preview_type", { enum: ["image/png", "image/jpeg", "image/webp", "application/pdf"] }),
   status: text("status", { enum: ["pending", "ready"] }).notNull().default("pending"),
   uploadedBy: uuid("uploaded_by"),
+  sharedAt: ts("shared_at"),
   createdAt: createdAt(),
 });
 
@@ -443,6 +444,7 @@ export const appointments = pgTable("appointments", {
   startsAt: ts("starts_at").notNull(),
   endsAt: ts("ends_at").notNull(),
   cancelledAt: ts("cancelled_at"),
+  portalAccountId: uuid("portal_account_id"),
   createdBy: uuid("created_by"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -541,5 +543,139 @@ export const workEvents = pgTable("work_events", {
   kind: text("kind").notNull(),
   details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
   actorUserId: uuid("actor_user_id"),
+  createdAt: createdAt(),
+});
+
+// ------------------------------------------------- phase 4: people and the customer portal
+
+export const staffProfiles = pgTable("staff_profiles", {
+  id: id(),
+  tenantId: tenantId(),
+  userId: uuid("user_id").notNull(),
+  title: text("title"),
+  phone: text("phone"),
+  startedOn: date("started_on"),
+  takesBookings: boolean("takes_bookings").notNull().default(false),
+  updatedAt: updatedAt(),
+});
+
+export const workHours = pgTable("work_hours", {
+  id: id(),
+  tenantId: tenantId(),
+  userId: uuid("user_id").notNull(),
+  weekday: smallint("weekday").notNull(),
+  starts: time("starts").notNull(),
+  ends: time("ends").notNull(),
+});
+
+export const timeOff = pgTable("time_off", {
+  id: id(),
+  tenantId: tenantId(),
+  userId: uuid("user_id").notNull(),
+  startsOn: date("starts_on").notNull(),
+  endsOn: date("ends_on").notNull(),
+  note: text("note"),
+  status: text("status", { enum: ["requested", "approved", "declined", "cancelled"] }).notNull().default("requested"),
+  decidedBy: uuid("decided_by"),
+  decidedAt: ts("decided_at"),
+  decisionNote: text("decision_note"),
+  createdAt: createdAt(),
+});
+
+export const tasks = pgTable("tasks", {
+  id: id(),
+  tenantId: tenantId(),
+  title: text("title").notNull(),
+  details: text("details"),
+  dueOn: date("due_on"),
+  assignedTo: uuid("assigned_to"),
+  completedAt: ts("completed_at"),
+  completedBy: uuid("completed_by"),
+  createdBy: uuid("created_by"),
+  createdAt: createdAt(),
+});
+
+export const portalAccounts = pgTable("portal_accounts", {
+  id: id(),
+  tenantId: tenantId(),
+  customerId: uuid("customer_id").notNull(),
+  email: text("email").notNull(),
+  name: text("name").notNull(),
+  revokedAt: ts("revoked_at"),
+  lastSeenAt: ts("last_seen_at"),
+  createdBy: uuid("created_by"),
+  createdAt: createdAt(),
+});
+
+export const portalLinks = pgTable("portal_links", {
+  id: id(),
+  tenantId: tenantId(),
+  accountId: uuid("account_id").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: ts("expires_at").notNull(),
+  usedAt: ts("used_at"),
+  createdAt: createdAt(),
+});
+
+/** Reached only through the app.portal_* functions. */
+export const portalSessions = pgTable("portal_sessions", {
+  id: id(),
+  tenantId: tenantId(),
+  accountId: uuid("account_id").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  ip: text("ip"),
+  userAgent: text("user_agent"),
+  createdAt: createdAt(),
+  lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+  expiresAt: ts("expires_at").notNull(),
+});
+
+export const serviceRequests = pgTable("service_requests", {
+  id: id(),
+  tenantId: tenantId(),
+  customerId: uuid("customer_id").notNull(),
+  accountId: uuid("account_id"),
+  details: text("details").notNull(),
+  addressId: uuid("address_id"),
+  newAddress: text("new_address"),
+  preferred: text("preferred"),
+  status: text("status", { enum: ["new", "accepted", "declined"] }).notNull().default("new"),
+  reply: text("reply"),
+  jobId: uuid("job_id"),
+  handledBy: uuid("handled_by"),
+  handledAt: ts("handled_at"),
+  createdAt: createdAt(),
+});
+
+export const portalMessages = pgTable("portal_messages", {
+  id: id(),
+  tenantId: tenantId(),
+  customerId: uuid("customer_id").notNull(),
+  fromCustomer: boolean("from_customer").notNull(),
+  accountId: uuid("account_id"),
+  authorId: uuid("author_id"),
+  body: text("body").notNull(),
+  readAt: ts("read_at"),
+  createdAt: createdAt(),
+});
+
+export const agreements = pgTable("agreements", {
+  id: id(),
+  tenantId: tenantId(),
+  customerId: uuid("customer_id").notNull(),
+  title: text("title").notNull(),
+  body: text("body"),
+  fileId: uuid("file_id"),
+  fileSha256: text("file_sha256"),
+  status: text("status", { enum: ["sent", "signed", "declined", "cancelled"] }).notNull().default("sent"),
+  decidedAt: ts("decided_at"),
+  accountId: uuid("account_id"),
+  signerName: text("signer_name"),
+  signerEmail: text("signer_email"),
+  signature: text("signature"),
+  signerIp: text("signer_ip"),
+  signerAgent: text("signer_agent"),
+  declineReason: text("decline_reason"),
+  createdBy: uuid("created_by"),
   createdAt: createdAt(),
 });

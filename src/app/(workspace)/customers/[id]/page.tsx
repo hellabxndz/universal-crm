@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ConfirmForm, Field, TextArea } from "@/components/form";
+import { AgreementsPanel, PortalPanel } from "@/components/portal-staff";
 import { Files } from "@/components/photos";
 import { FileUpload } from "@/components/record-client";
 import { EstimateList, InvoiceList } from "@/components/billing";
@@ -20,6 +21,7 @@ import { canDeleteOthers, getTimeline, listFollowUps } from "@/lib/customers/tim
 import { money, phoneText, plusDays, telHref, todayIn } from "@/lib/format";
 import { isId } from "@/lib/input";
 import { leadsOfCustomer } from "@/lib/sales/leads";
+import { portalOf } from "@/lib/portal/staff";
 import { storageConfigured } from "@/lib/storage";
 import { jobsOfCustomer } from "@/lib/work/jobs";
 import { appointmentsFor } from "@/lib/work/schedule";
@@ -69,10 +71,10 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   const subject = { type: "customer" as const, id };
   const sales = allowed(m, "leads.view");
   const works = allowed(m, "jobs.view"), bills = allowed(m, "invoices.view");
-  const [timeline, followUps, files, people, leads, jobs, visits, crew, estimates, invoices, balance] = await Promise.all([
+  const [timeline, followUps, files, people, leads, jobs, visits, crew, estimates, invoices, balance, portal] = await Promise.all([
     getTimeline(actor, subject), listFollowUps(actor, subject), listFiles(actor, id), listAssignable(actor, "customers.view"), sales ? leadsOfCustomer(actor, id) : null,
     works ? jobsOfCustomer(actor, id) : null, works ? appointmentsFor(actor, subject) : [], works ? listAssignable(actor, "jobs.view") : [],
-    bills ? estimatesOf(actor, { customerId: id }) : null, bills ? invoicesOf(actor, { customerId: id }) : null, bills ? balanceOf(actor, id) : null,
+    bills ? estimatesOf(actor, { customerId: id }) : null, bills ? invoicesOf(actor, { customerId: id }) : null, bills ? balanceOf(actor, id) : null, allowed(m, "portal.use") ? portalOf(actor, id) : null,
   ]);
   const edit = allowed(m, "customers.edit") && m.status === "active";
   const today = todayIn(m.settings.timezone);
@@ -118,6 +120,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
               </div>
             )) : <Empty>None yet.</Empty>}
           </Panel>
+          {portal && <PortalPanel id={id} name={c.kind === "business" ? (contacts[0]?.name ?? c.name) : c.name} email={c.email} portal={portal} editable={add} timeZone={m.settings.timezone} />}
           <FollowUps subject={subject} items={followUps} people={people} today={today} me={actor.userId} editable={edit} />
           {leads && (
             <Panel title="Leads" action={edit && !c.archivedAt && <Link href={`/leads/new?customer=${id}`} className="btn-plain btn-sm">Add</Link>}>
@@ -152,8 +155,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
               {invoices.length ? <InvoiceList rows={invoices} /> : <Empty>None.</Empty>}
             </Panel>
           )}
+          {portal && <AgreementsPanel id={id} portal={portal} files={files} editable={add && allowed(m, "agreements.send")} timeZone={m.settings.timezone} />}
           <Panel title="Photos and documents">
-            <Files files={files} canDelete={() => edit} />
+            <Files files={files} canShare={edit && !!portal} canDelete={() => edit} />
             {!storageConfigured() ? <Empty>File storage isn&apos;t connected yet. Your provider can turn it on.</Empty> : edit ? <FileUpload to={{ customer: id }} /> : !files.length && <Empty>None.</Empty>}
           </Panel>
         </div>

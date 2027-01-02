@@ -26,3 +26,5 @@ export const clock = (at: Date, timeZone: string) => new Intl.DateTimeFormat("en
 type Address = { line1: string; line2?: string | null; city?: string | null; region?: string | null; postalCode?: string | null };
 export const addressLines = (a: Address) => [[a.line1, a.line2].filter(Boolean).join(", "), [a.city, [a.region, a.postalCode].filter(Boolean).join(" ")].filter(Boolean).join(", ")].filter(Boolean);
 export const mapHref = (address: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+/** A time of day as stored, "13:30" or "13:30:00", the way people read it. */
+export const wallClock = (t: string) => clock(new Date(`1970-01-01T${t.slice(0, 5)}:00Z`), "UTC");

@@ -174,7 +174,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                   return (
                     <div key={title}>
                       <h3 className="mb-2 text-sm font-semibold text-soft">{title}</h3>
-                      <Files files={mine} canDelete={(f) => work && (office || files.find((x) => x.id === f.id)?.uploadedBy === actor.userId)} />
+                      <Files files={mine} canShare={allowed(m, "portal.use") && active} canDelete={(f) => work && (office || files.find((x) => x.id === f.id)?.uploadedBy === actor.userId)} />
                       {work ? <FileUpload to={{ job: id, phase }} label={phase ? `Add ${phase} photos` : "Add files"} accept={phase ? "image/*" : undefined} /> : !mine.length && <Empty>None.</Empty>}
                     </div>
                   );

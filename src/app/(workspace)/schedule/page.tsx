@@ -9,6 +9,7 @@ import { ScheduleBoard, VisitDialog, type Column, type VisitCard } from "@/compo
 import { allowed, readerOf, requirePage } from "@/lib/auth/context";
 import { clock, plusDays, todayIn } from "@/lib/format";
 import { dateOnly, isId } from "@/lib/input";
+import { awayBetween } from "@/lib/people/hours";
 import { listJobs } from "@/lib/work/jobs";
 import { listSchedule } from "@/lib/work/schedule";
 import { listAssignable } from "@/lib/workspace/people";
@@ -31,7 +32,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
   const day = s.view === "day";
   const [from, to] = day ? [date, date] : [monday(date), plusDays(monday(date), 6)];
   const person = edits && (s.person === "none" || (s.person && isId(s.person))) ? s.person : undefined;
-  const [visits, people, waiting] = await Promise.all([listSchedule(actor, from, to, person), edits ? listAssignable(actor, "jobs.view") : [], edit ? listJobs(actor, "unscheduled") : null]);
+  const [visits, people, waiting, away] = await Promise.all([listSchedule(actor, from, to, person), edits ? listAssignable(actor, "jobs.view") : [], edit ? listJobs(actor, "unscheduled") : null, allowed(m, "staff.own") ? awayBetween(actor, from, to) : []]);
 
   const byPerson = day && edits;
   const extra = visits.flatMap((v) => v.people).filter((p) => !people.some((x) => x.userId === p.id));
@@ -68,6 +69,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
         )}
       </div>
       {!visits.length && !edits && <p className="mb-4 text-soft">Nothing is booked for you {day ? "this day" : "this week"}.</p>}
+      {edits && away.length > 0 && <p className="mb-4 text-sm"><span className="font-semibold">Time off: </span>{away.map((a) => `${a.name}${day ? "" : `, ${[...new Set([a.starts_on < from ? from : a.starts_on, a.ends_on > to ? to : a.ends_on])].map((d) => label(d, { weekday: "short" })).join(" to ")}`}`).join("; ")}</p>}
       <ScheduleBoard by={byPerson ? "person" : "day"} columns={columns} cards={cards} editable={edit} />
       {waiting && (
         <div className="mt-8 max-w-3xl">
