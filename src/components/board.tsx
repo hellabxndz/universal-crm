@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useOptimistic, useState, useTransition } from "react";
 import { moveTo } from "@/app/(workspace)/leads/actions";
 import { money } from "@/lib/format";
+import { leadValueByCurrency } from "@/lib/sales/pipeline-summary";
 import type { Option } from "@/lib/modules/registry";
 
 export type Card = { id: string; name: string; summary: string | null; stage: string; value: string | null; valueCents: number | null; currency: string; assignee: string | null; due: { text: string; late: boolean } | null; age: string };
@@ -24,23 +25,27 @@ export function Board({ stages, cards, editable }: { stages: Option[]; cards: Ca
   return (
     <>
       {error && <p role="alert" className="mb-4 rounded-md bg-bad-wash px-3 py-2 text-bad">{error}</p>}
-      <div className="-mx-5 flex snap-x scroll-px-5 items-stretch gap-3 overflow-x-auto px-5 pb-4 md:-mx-12 md:snap-none md:px-12">
+      <div className="lead-board flex snap-x scroll-px-2 items-stretch gap-3 overflow-x-auto px-1 pb-4 md:snap-none">
         {stages.map((s) => {
           const mine = shown.filter((c) => c.stage === s.key);
-          const sum = mine.reduce((n, c) => n + (c.valueCents ?? 0), 0);
+          const totals = leadValueByCurrency(mine);
           return (
             <section
               key={s.key} aria-label={s.name}
-              className={`flex min-h-72 w-[17.5rem] shrink-0 snap-start flex-col rounded-lg p-2 md:w-auto md:min-w-44 md:flex-1 ${over === s.key ? "bg-brand/10 outline-2 outline-brand-ink/40" : "bg-wash"}`}
+              className="lead-stage flex min-h-72 w-[17rem] shrink-0 snap-start flex-col p-3 md:w-auto md:min-w-[13.5rem] md:flex-1"
+              data-drop-target={over === s.key ? "" : undefined}
               onDragOver={(e) => { if (editable) { e.preventDefault(); setOver(s.key); } }}
               onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}
               onDrop={(e) => { e.preventDefault(); setOver(null); go(e.dataTransfer.getData("text/lead"), s.key); }}
             >
-              <h2 className="flex items-baseline justify-between gap-2 px-1.5 pt-1 pb-2.5"><span className="font-semibold">{s.name} <span className="font-normal text-soft">{mine.length}</span></span>{sum > 0 && <span className="text-sm text-soft">{money(sum, mine[0]!.currency)}</span>}</h2>
+              <h2 className="lead-stage-heading">
+                <span className="min-w-0 flex flex-wrap items-center gap-2 font-semibold">{s.name} <span className="lead-stage-count">{mine.length}</span></span>
+                {totals.length > 0 && <span className="text-sm text-soft tabular-nums">{totals.map(([currency, cents]) => <span key={currency} className="block">{money(cents, currency)}</span>)}</span>}
+              </h2>
               <ul className="space-y-2">
                 {mine.map((c) => (
                   <li key={c.id} draggable={editable} onDragStart={(e) => { e.dataTransfer.setData("text/lead", c.id); e.dataTransfer.effectAllowed = "move"; }}
-                    className={`rounded-md border border-line bg-white p-3 ${editable ? "cursor-grab active:cursor-grabbing" : ""}`}>
+                    className={`lead-card p-3 ${editable ? "cursor-grab active:cursor-grabbing" : ""}`}>
                     <div className="flex items-start justify-between gap-2">
                       <Link href={`/leads/${c.id}`} draggable={false} className="link min-w-0 break-words">{c.name}</Link>
                       {c.value && <span className="font-semibold">{c.value}</span>}
@@ -49,7 +54,7 @@ export function Board({ stages, cards, editable }: { stages: Option[]; cards: Ca
                     <p className="mt-1 text-sm text-soft">{c.assignee ?? "Nobody assigned"}, {c.age}</p>
                     {c.due && <p className={`text-sm ${c.due.late ? "font-semibold text-bad" : "text-soft"}`}>{c.due.text}</p>}
                     {editable && (
-                      <select aria-label={`Stage for ${c.name}`} value={c.stage} onChange={(e) => go(c.id, e.target.value)} className="mt-2 h-8 w-full cursor-pointer rounded border border-line bg-white px-1.5 text-sm text-soft">
+                      <select aria-label={`Stage for ${c.name}`} value={c.stage} onChange={(e) => go(c.id, e.target.value)} className="lead-stage-picker mt-3 h-8 w-full cursor-pointer rounded border border-line bg-white px-2 text-sm text-soft">
                         {stages.map((o) => <option key={o.key} value={o.key}>{o.name}</option>)}
                       </select>
                     )}
