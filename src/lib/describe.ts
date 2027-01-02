@@ -11,6 +11,9 @@ const job = (d: Record<string, unknown>) => `job ${d.number}, ${d.title}`;
 const doc = (what: string, d: Record<string, unknown>) => `${what} ${d.number}, ${d.title}`;
 const sum = (d: Record<string, unknown>) => money(Number(d.amount), String(d.currency));
 
+const date = (d: unknown) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+const span = (d: Record<string, unknown>) => (d.from === d.to ? date(d.from) : `${date(d.from)} to ${date(d.to)}`);
+
 const EVENTS: Record<string, (d: Record<string, unknown>) => string> = {
   "auth.signed_in": (d) => (d.second_step === "recovery" ? "signed in with a recovery code" : "signed in"),
   "team.invited": (d) => `invited ${d.email} as ${role(d.role)}`,
@@ -103,6 +106,36 @@ const EVENTS: Record<string, (d: Record<string, unknown>) => string> = {
   "payment.refund_confirmed": (d) => `received word that ${sum(d)} was refunded on invoice ${d.number}`,
   "payments.connect_started": () => "started connecting Stripe",
   "payments.disconnected": () => "disconnected Stripe",
+  "staff.profile_saved": (d) => `edited ${d.name}'s details`,
+  "staff.hours_saved": (d) => `set ${d.name}'s usual week${d.days ? ` to ${d.days} ${d.days === 1 ? "day" : "days"}` : " to not set"}`,
+  "staff.handed_over": (d) => `handed ${d.name}'s open work over to ${d.to}`,
+  "time_off.requested": (d) => `asked for time off, ${span(d)}`,
+  "time_off.added": (d) => `added time off for ${d.name}, ${span(d)}`,
+  "time_off.approved": (d) => `approved ${d.name}'s time off, ${span(d)}`,
+  "time_off.declined": (d) => `declined ${d.name}'s time off, ${span(d)}`,
+  "time_off.cancelled": (d) => `cancelled ${d.name}'s time off, ${span(d)}`,
+  "task.added": (d) => `gave ${d.who} the task "${d.title}"`,
+  "task.updated": (d) => `edited the task "${d.title}"`,
+  "task.done": (d) => `completed the task "${d.title}"`,
+  "task.reopened": (d) => `reopened the task "${d.title}"`,
+  "task.deleted": (d) => `deleted the task "${d.title}"`,
+  "portal.invited": (d) => `gave ${d.email} access to the customer portal for ${d.name}`,
+  "portal.linked": (d) => `made a new portal sign-in link for ${d.email}`,
+  "portal.revoked": (d) => `removed ${d.email}'s access to the customer portal`,
+  "portal.signed_in": () => "signed in to the customer portal",
+  "portal.requested": () => "sent a request from the customer portal",
+  "portal.wrote": () => "sent a message from the customer portal",
+  "portal.booked": (d) => `booked "${d.title}" in the customer portal`,
+  "portal.cancelled": (d) => `cancelled "${d.title}" in the customer portal`,
+  "portal.replied": (d) => `sent ${d.name} a message in the customer portal`,
+  "request.accepted": (d) => `created job ${d.number} from ${d.name}'s request`,
+  "request.closed": (d) => `closed ${d.name}'s request`,
+  "agreement.sent": (d) => `sent ${d.name} "${d.title}" to sign`,
+  "agreement.cancelled": (d) => `took back "${d.title}" from ${d.name}`,
+  "agreement.signed": (d) => `signed "${d.title}"`,
+  "agreement.declined": (d) => `declined to sign "${d.title}"`,
+  "file.shared": (d) => `showed the file ${d.file} to the customer`,
+  "file.unshared": (d) => `stopped showing the file ${d.file} to the customer`,
   "workspace.created": () => "created the workspace",
   "workspace.activated": () => "approved and opened the workspace",
   "workspace.suspended": (d) => `made the workspace read-only (notice given ${new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(String(d.notice_on)))}): ${d.reason}`,

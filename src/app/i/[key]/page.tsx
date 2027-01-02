@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { pay } from "./actions";
 import { Document, Letterhead, METHOD, PaymentPlan, Terms } from "@/components/document";
 import { Form, Submit } from "@/components/form";
+import { BackToPortal } from "@/components/back-to-portal";
 import { publicBusiness, PublicSheet } from "@/components/public-page";
 import { calendarDay } from "@/components/shell";
 import { PrintButton } from "@/components/work-client";
@@ -24,6 +25,7 @@ export default async function PublicInvoicePage({ params, searchParams }: { para
   const back = !!(await searchParams).paid;
   return (
     <PublicSheet color={b.color}>
+      <BackToPortal tenantId={i.tenantId} />
       <Letterhead name={b.name} logo={b.logoSrc} lines={i.letterhead} email={i.email} phone={i.phone} title={`Invoice ${i.number}`} />
       {i.status === "void" && <p role="status" className="mt-6 rounded-md bg-bad-wash px-4 py-3 font-semibold text-bad">This invoice was voided. There is nothing to pay.</p>}
       {i.status === "issued" && !owed && <p role="status" className="mt-6 rounded-md bg-good-wash px-4 py-3 font-semibold text-good">Paid in full. Thank you.</p>}

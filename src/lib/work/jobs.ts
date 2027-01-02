@@ -10,6 +10,7 @@ import { blankToNull, dateOnly, likeTerm, optionalId, optionalText, signature, t
 import { inModule } from "@/lib/modules/config";
 import type { JobsSettings } from "@/lib/modules/registry";
 import { can } from "@/lib/permissions";
+import { acceptRequest } from "@/lib/portal/staff";
 import { writeAudit, type Actor } from "@/lib/workspace/audit";
 import { nextNumber, record, workspaceNow } from "./events";
 import { moment } from "./schedule";
@@ -53,7 +54,7 @@ export const jobFromEstimate = (actor: Actor, estimateId: string) =>
     return { ...e, scope: lines.map((l) => `${l.quantity === 1 && !l.unit ? "" : `${l.quantity} ${l.unit ?? "×"} `}${l.name}${l.description ? `\n${l.description}` : ""}`).join("\n").slice(0, 10_000) };
   });
 
-export async function createJob(actor: Actor, customerId: string, raw: z.input<typeof JobInput>, from: { estimateId?: string | null; checklist?: string } = {}) {
+export async function createJob(actor: Actor, customerId: string, raw: z.input<typeof JobInput>, from: { estimateId?: string | null; checklist?: string; requestId?: string | null } = {}) {
   const input = JobInput.parse(raw);
   return inModule(actor, "jobs.edit", async (tx, config) => {
     const c = await editableCustomer(tx, customerId);
@@ -67,6 +68,7 @@ export async function createJob(actor: Actor, customerId: string, raw: z.input<t
     const [j] = await tx.insert(jobs).values({ tenantId: actor.tenantId, number, customerId, estimateId: from.estimateId, createdBy: actor.userId, ...values(input) }).returning({ id: jobs.id });
     if (from.checklist) await addSteps(tx, actor, j!.id, config.modules.jobs.settings, from.checklist);
     await record(tx, actor, { job: j!.id }, "created", { ...label({ number, title: input.title }), name: c.name });
+    if (from.requestId) await acceptRequest(tx, actor, from.requestId, customerId, { id: j!.id, number, customer: c.name });
     return j!.id;
   });
 }

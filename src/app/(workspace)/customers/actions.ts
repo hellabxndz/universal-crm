@@ -7,7 +7,7 @@ import type { EntryKind } from "@/db/schema";
 import { field, run, type ActionState } from "@/lib/action";
 import { allowed, readerOf, requireActor, requireMember } from "@/lib/auth/context";
 import { dismissDuplicate, mergeCustomers } from "@/lib/customers/duplicates";
-import { deleteFile, finishUpload, startUpload, type FileTarget } from "@/lib/customers/files";
+import { deleteFile, finishUpload, shareFile, startUpload, type FileTarget } from "@/lib/customers/files";
 import { createCustomer, deleteCustomer, pickCustomers, removePart, savePart, setArchived, updateCustomer, type CustomerInput, type Part } from "@/lib/customers/service";
 import { addEntry, addFollowUp, deleteEntry, deleteFollowUp, setFollowUpDone, type NoteSubject, type Subject } from "@/lib/customers/timeline";
 
@@ -147,6 +147,11 @@ export async function completeUpload(id: string): Promise<ActionState> {
     await finishUpload(await fieldActor(), uuid(id));
     refresh();
   });
+}
+
+export async function showFile(id: string, shared: boolean) {
+  await shareFile(await requireActor("portal.use"), uuid(id), shared === true);
+  refresh();
 }
 
 export async function removeFile(id: string, _: ActionState, fd: FormData) {

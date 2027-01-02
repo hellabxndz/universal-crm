@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
-import { planFollowUp, removeEntry, removeFollowUp } from "@/app/(workspace)/customers/actions";
+import { checkFollowUp, planFollowUp, removeEntry, removeFollowUp } from "@/app/(workspace)/customers/actions";
 import type { FollowUp, NoteSubject, Subject, TimelineItem } from "@/lib/customers/timeline";
 import { money, plusDays } from "@/lib/format";
 import { METHOD } from "./document";
 import { ConfirmForm, Field, Select } from "./form";
-import { FollowUpCheck, LogForm } from "./record-client";
+import { DoneCheck, LogForm } from "./record-client";
 import { calendarDay, when } from "./shell";
 
 /** A titled block on a record page. */
@@ -53,6 +53,11 @@ export function headline(e: TimelineItem, timezone: string) {
     case "invoice.paid": return `${sum()} received, ${METHOD[String(d.method)] ?? d.method}`;
     case "invoice.refunded": return `${sum()} refunded`;
     case "invoice.voided": return "Invoice voided";
+    case "portal.message": return "Message in the portal";
+    case "portal.request": return "Asked for work in the portal";
+    case "agreement.sent": return `"${d.title}" sent to sign`;
+    case "agreement.signed": return `"${d.title}" signed`;
+    case "agreement.declined": return `"${d.title}" declined`;
     default: return KIND[e.kind] ?? e.kind;
   }
 }
@@ -63,7 +68,7 @@ export function Timeline({ subject, items, today, timezone, me, canDeleteAny, ed
       {editable && <div className="mb-6"><LogForm subject={subject} today={today} /></div>}
       <ol className="border-t border-line">
         {items.map((e) => (
-          <li key={e.id} className="border-b border-line py-4">
+          <li key={`${e.id}${e.kind}`} className="border-b border-line py-4">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4">
               <p className={e.type === "entry" ? "font-semibold" : ""}>
                 {headline(e, timezone)}
@@ -97,7 +102,7 @@ export function FollowUpRow({ f, today, editable, showSubject }: { f: FollowUp; 
   const late = !f.completedAt && f.dueOn < today;
   return (
     <li className="flex items-start gap-3 py-2">
-      <FollowUpCheck id={f.id} done={!!f.completedAt} title={f.title} disabled={!editable} />
+      <DoneCheck action={checkFollowUp.bind(null, f.id)} done={!!f.completedAt} title={f.title} disabled={!editable} />
       <div className="min-w-0 flex-1">
         <p className={`break-words ${f.completedAt ? "text-soft line-through" : ""}`}>{f.title}</p>
         <p className="text-sm text-soft">

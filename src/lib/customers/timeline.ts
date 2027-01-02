@@ -13,7 +13,7 @@ import { writeAudit, type Actor } from "@/lib/workspace/audit";
 import { assignee } from "@/lib/workspace/people";
 import { editableCustomer } from "./service";
 
-const { timelineEntries, followUps, leads, customers, users, tenantSettings, jobs, estimates, invoices, workEvents } = schema;
+const { portalMessages, portalAccounts, serviceRequests, agreements, timelineEntries, followUps, leads, customers, users, tenantSettings, jobs, estimates, invoices, workEvents } = schema;
 
 /** What a follow-up is attached to. Notes can also be on a job. */
 export type Subject = { type: "customer" | "lead"; id: string };
@@ -43,6 +43,17 @@ export const getTimeline = (actor: Actor, s: NoteSubject, limit = 100) =>
     const on = { sales: config.modules.sales.enabled, jobs: config.modules.jobs.enabled, billing: config.modules.billing.enabled && can(actor.role, "estimates.view") };
     const theirs = (of: "lead" | "job") => (s.type === "customer" ? ((of === "lead" ? on.sales : on.jobs) ? sql`${sql.raw(of === "lead" ? "l" : "j")}.customer_id = ${s.id}` : sql`false`) : s.type === of ? sql`${sql.raw(of === "lead" ? "l" : "j")}.id = ${s.id}` : sql`false`);
     const document = s.type === "customer" && on.billing ? sql`(e.customer_id = ${s.id} or i.customer_id = ${s.id})` : s.type === "lead" && on.billing ? sql`e.lead_id = ${s.id}` : s.type === "job" && on.billing ? sql`i.job_id = ${s.id}` : sql`false`;
+    // What the customer did in the portal, and what was sent to them there. Same columns as the rest.
+    const portal = s.type === "customer" && config.modules.portal.enabled && can(actor.role, "portal.use") ? sql`
+        union all
+        select x.id, 'event', 'portal.message', case when x.from_customer then 'in' else 'out' end, x.body, '{}'::jsonb, x.created_at, coalesce(p.name, u.name), null, null, null::uuid, null
+        from ${portalMessages} x left join ${portalAccounts} p on p.id = x.account_id left join ${users} u on u.id = x.author_id where x.customer_id = ${s.id}
+        union all
+        select x.id, 'event', 'portal.request', null, x.details, '{}'::jsonb, x.created_at, p.name, null, null, null::uuid, null from ${serviceRequests} x left join ${portalAccounts} p on p.id = x.account_id where x.customer_id = ${s.id}
+        union all
+        select x.id, 'event', 'agreement.sent', null, null, jsonb_build_object('title', x.title), x.created_at, u.name, null, null, null::uuid, null from ${agreements} x left join ${users} u on u.id = x.created_by where x.customer_id = ${s.id}
+        union all
+        select x.id, 'event', 'agreement.' || x.status, null, x.decline_reason, jsonb_build_object('title', x.title), x.decided_at, x.signer_name, null, null, null::uuid, null from ${agreements} x where x.customer_id = ${s.id} and x.status in ('signed', 'declined')` : sql``;
     const rows = await tx.execute<Omit<TimelineItem, "at"> & { at: string | Date }>(sql`
       select * from (
         select x.id, 'entry' as type, x.kind, x.direction, x.body, '{}'::jsonb as details, x.occurred_at as at, u.name as who, x.author_id,
@@ -57,7 +68,8 @@ export const getTimeline = (actor: Actor, s: NoteSubject, limit = 100) =>
           coalesce(j.number || ', ' || j.title, 'Estimate ' || e.number, 'Invoice ' || i.number)
         from ${workEvents} x left join ${jobs} j on j.id = x.job_id left join ${estimates} e on e.id = x.estimate_id left join ${invoices} i on i.id = x.invoice_id left join ${users} u on u.id = x.actor_user_id
         where ${theirs("job")} or ${document}
-      ) t order by at desc, id limit ${limit}`);
+        ${portal}
+      ) t order by at desc, id, kind limit ${limit}`);
     return rows.map((r) => ({ ...r, at: new Date(r.at) }));
   });
 

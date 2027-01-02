@@ -10,8 +10,8 @@ type Db = PostgresJsDatabase<typeof schema>;
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type TenantScope = { tenantId: string; userId: string };
 
-type Pool = "app" | "auth" | "platform";
-const ENV: Record<Pool, string> = { app: "DATABASE_APP_URL", auth: "DATABASE_AUTH_URL", platform: "DATABASE_PLATFORM_URL" };
+type Pool = "app" | "auth" | "platform" | "portal";
+const ENV: Record<Pool, string> = { app: "DATABASE_APP_URL", auth: "DATABASE_AUTH_URL", platform: "DATABASE_PLATFORM_URL", portal: "DATABASE_PORTAL_URL" };
 const cache = globalThis as unknown as { __dbPools?: Partial<Record<Pool, { db: Db; client: postgres.Sql }>> };
 
 function pool(name: Pool) {
@@ -39,6 +39,17 @@ export function withTenant<T>(scope: TenantScope, fn: (tx: Tx) => Promise<T>): P
   });
 }
 
+/**
+ * A business's customer, signed in to its portal. Takes the hash of their session rather than an id: the
+ * database works out which customer that is, and shows this role nothing else. For src/lib/portal.
+ */
+export function withPortal<T>(sessionHash: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return pool("portal").db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.portal_session', ${sessionHash}, true)`);
+    return fn(tx);
+  });
+}
+
 /** Identity only: users, sessions, MFA, invitations being accepted. For src/lib/auth. */
 export const authDb = () => pool("auth").db;
 /** Agency control plane. For src/lib/platform. */
@@ -58,6 +69,7 @@ export function pgErrorCode(e: unknown): string | undefined {
   return err?.cause?.code ?? err?.code;
 }
 export const UNIQUE_VIOLATION = "23505";
+export const FOREIGN_KEY_VIOLATION = "23503";
 export const CHECK_VIOLATION = "23514";
 export const INSUFFICIENT_PRIVILEGE = "42501";
 

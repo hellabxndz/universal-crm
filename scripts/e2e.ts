@@ -10,6 +10,7 @@ import { mkdirSync } from "node:fs";
 import { config } from "dotenv";
 import { chromium, type Page } from "playwright";
 import { currentStep, totpAt } from "../src/lib/auth/totp";
+import { peopleJourney } from "./e2e-people";
 import { salesJourney } from "./e2e-sales";
 import { workJourney } from "./e2e-work";
 
@@ -25,7 +26,7 @@ async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   const problems: string[] = [];
   const person = async (mobile = false) => {
-    const page = await (await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 860 } })).newPage();
+    const page = await (await browser.newContext({ deviceScaleFactor: Number(process.env.E2E_SCALE ?? 1), viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 860 } })).newPage();
     page.setDefaultTimeout(8_000);
     page.on("pageerror", (e) => problems.push(`${page.url()}: ${e.message}`));
     page.on("console", (m) => m.type() === "error" && !/status of 404/.test(m.text()) && problems.push(`${page.url()}: ${m.text()}`));
@@ -146,6 +147,8 @@ async function main() {
     await intruder.goto(`${rivalUrl}/login`);
     await salesJourney({ owner, technician: tess, rival: intruder, url: acmeUrl, rivalUrl, person, shot, step }).catch(async (e) => { await shot(owner, "failed"); throw e; });
     await workJourney({ owner, technician: tess, rival: intruder, url: acmeUrl, rivalUrl, person, shot, step }).catch(async (e) => { await shot(owner, "failed"); throw e; });
+
+    await peopleJourney({ owner, technician: tess, rival: intruder, url: acmeUrl, rivalUrl, person, shot, step }).catch(async (e) => { await shot(owner, "failed"); throw e; });
 
     await agency.getByRole("row", { name: acme }).getByRole("link").click();
     await click(agency, "Make read-only");

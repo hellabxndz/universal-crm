@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { schema } from "@/db";
+import { FOREIGN_KEY_VIOLATION, pgErrorCode, schema } from "@/db";
 import { UserError } from "@/lib/errors";
 import { text } from "@/lib/input";
 import { inModule } from "@/lib/modules/config";
@@ -13,7 +13,7 @@ import { editableCustomer } from "./service";
 
 const { files, users, customers, jobs } = schema;
 export const MAX_FILE_BYTES = 25_000_000;
-const objectKey = (tenantId: string, fileId: string) => `${tenantId}/${fileId}`;
+export const objectKey = (tenantId: string, fileId: string) => `${tenantId}/${fileId}`;
 
 const FileInput = z.object({
   name: text("a file name", 200),
@@ -58,13 +58,13 @@ export async function finishUpload(actor: Actor, id: string) {
 
 export const listFiles = (actor: Actor, customerId: string) =>
   inModule(actor, "customers.view", (tx) =>
-    tx.select({ id: files.id, name: files.name, size: files.size, previewType: files.previewType, at: files.createdAt, by: users.name })
+    tx.select({ id: files.id, name: files.name, size: files.size, previewType: files.previewType, sharedAt: files.sharedAt, at: files.createdAt, by: users.name })
       .from(files).leftJoin(users, eq(users.id, files.uploadedBy)).where(and(eq(files.customerId, customerId), eq(files.status, "ready"))).orderBy(desc(files.createdAt)));
 
 export type JobFile = Awaited<ReturnType<typeof listJobFiles>>[number];
 export const listJobFiles = (actor: Actor, jobId: string) =>
   inModule(actor, "jobs.view", (tx) =>
-    tx.select({ id: files.id, name: files.name, phase: files.phase, size: files.size, previewType: files.previewType, uploadedBy: files.uploadedBy })
+    tx.select({ id: files.id, name: files.name, phase: files.phase, size: files.size, previewType: files.previewType, sharedAt: files.sharedAt, uploadedBy: files.uploadedBy })
       .from(files).where(and(eq(files.jobId, jobId), eq(files.status, "ready"))).orderBy(files.createdAt));
 
 /** A link to the file that works for two minutes, or null if this person can't see it. */
@@ -75,13 +75,24 @@ export async function fileLink(actor: Actor, id: string) {
 
 export async function deleteFile(actor: Actor, id: string) {
   await inModule(actor, handle(actor), async (tx) => {
-    const [f] = await tx.delete(files).where(eq(files.id, id)).returning({ name: files.name, customerId: files.customerId });
+    const [f] = await tx.delete(files).where(eq(files.id, id)).returning({ name: files.name, customerId: files.customerId }).catch((e) => {
+      if (pgErrorCode(e) === FOREIGN_KEY_VIOLATION) throw new UserError("This file was sent to the customer to sign, so it stays on their record.");
+      throw e;
+    });
     if (!f) throw new UserError("That file was already deleted.");
     const [c] = await tx.select({ name: customers.name }).from(customers).where(eq(customers.id, f.customerId));
     await writeAudit(tx, actor, "file.deleted", { entityType: "customer", entityId: f.customerId, details: { file: f.name, name: c?.name } });
   });
   await deleteObjects(actor.tenantId, [id]);
 }
+
+/** Shows a file to the customer in their portal, or takes it back. Files are internal until someone does this. */
+export const shareFile = (actor: Actor, id: string, shared: boolean) =>
+  inModule(actor, "portal.use", async (tx) => {
+    const [f] = await tx.update(files).set({ sharedAt: shared ? new Date() : null }).where(and(eq(files.id, id), eq(files.status, "ready"))).returning({ name: files.name, customerId: files.customerId });
+    if (!f) throw new UserError("That file was already deleted.");
+    await writeAudit(tx, actor, shared ? "file.shared" : "file.unshared", { entityType: "customer", entityId: f.customerId, details: { file: f.name } });
+  });
 
 /** Call after the records are gone for good, never inside the transaction. */
 export async function deleteObjects(tenantId: string, ids: string[]) {

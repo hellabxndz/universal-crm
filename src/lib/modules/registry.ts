@@ -52,6 +52,15 @@ const BillingSettings = z.object({
 }).refine((b) => b.defaultTax === null || b.taxRates.some((t) => t.key === b.defaultTax), "Choose the usual tax from your list.");
 export type BillingSettings = z.infer<typeof BillingSettings>;
 
+export const PortalSettings = z.object({
+  welcome: words("the welcome message", 1000),
+  // Visits customers can book themselves. None means they can only ask.
+  visitTypes: z.array(option("visit", 80).extend({ minutes: z.number("Choose how long each visit takes.").int().min(15, "Visits take at least 15 minutes.").max(480, "Visits take at most 8 hours.") })).max(20, "Use at most 20 kinds of visit.").superRefine(distinct("visits")),
+  noticeHours: z.number("Enter how much notice you need.").int("Enter the notice as a whole number of hours.").min(0, "Enter how much notice you need.").max(336, "Use at most 336 hours of notice."),
+  daysAhead: days("how far ahead customers can book", 180).min(1, "Enter how far ahead customers can book."),
+});
+export type PortalSettings = z.infer<typeof PortalSettings>;
+
 export type SalesSettings = z.infer<typeof SalesSettings>;
 export type Option = { key: string; name: string; retired?: boolean };
 
@@ -72,11 +81,12 @@ const salesDefaults: SalesSettings = {
 };
 
 const jobsDefaults: JobsSettings = { checklists: [] };
+export const portalDefaults: PortalSettings = { welcome: "", visitTypes: [], noticeHours: 24, daysAhead: 30 };
 const billingDefaults: BillingSettings = { taxRates: [], defaultTax: null, estimateDays: 30, invoiceDays: 14, estimateTerms: "", invoiceTerms: "", letterhead: "", paymentInstructions: "" };
 
-type Nav = { href: string; label: string; icon: "customers" | "leads" | "schedule" | "jobs" | "estimates" | "invoices"; permission: Permission };
+type Nav = { href: string; label: string; icon: "customers" | "leads" | "schedule" | "jobs" | "estimates" | "invoices" | "inbox" | "tasks" | "hours"; permission: Permission };
 type Manifest = { name: string; description: string; requires: readonly ModuleKey[]; core?: true; permissions: readonly Permission[]; nav: readonly Nav[] };
-export type ModuleKey = "customers" | "sales" | "jobs" | "billing";
+export type ModuleKey = "customers" | "portal" | "sales" | "jobs" | "billing" | "staff";
 
 export const MODULES: Record<ModuleKey, Manifest> = {
   customers: {
@@ -86,6 +96,13 @@ export const MODULES: Record<ModuleKey, Manifest> = {
     core: true,
     permissions: ["customers.view", "customers.edit", "customers.merge", "customers.delete"],
     nav: [{ href: "/customers", label: "Customers", icon: "customers", permission: "customers.view" }],
+  },
+  portal: {
+    name: "Customer portal",
+    description: "Your customers sign in to ask for work, book visits, approve, sign, pay, follow their jobs and message you.",
+    requires: ["customers"],
+    permissions: ["portal.use", "agreements.send"],
+    nav: [{ href: "/inbox", label: "Inbox", icon: "inbox", permission: "portal.use" }],
   },
   sales: {
     name: "Leads and sales pipeline",
@@ -108,6 +125,13 @@ export const MODULES: Record<ModuleKey, Manifest> = {
     permissions: ["estimates.view", "estimates.edit", "invoices.view", "invoices.edit", "payments.record", "payments.refund", "payments.connect", "catalog.manage", "finance.view"],
     nav: [{ href: "/estimates", label: "Estimates", icon: "estimates", permission: "estimates.view" }, { href: "/invoices", label: "Invoices", icon: "invoices", permission: "invoices.view" }],
   },
+  staff: {
+    name: "Team hours and tasks",
+    description: "Working hours, time off, tasks, handing work over and performance.",
+    requires: ["customers"],
+    permissions: ["staff.own", "staff.manage"],
+    nav: [{ href: "/tasks", label: "Tasks", icon: "tasks", permission: "staff.own" }, { href: "/hours", label: "Your hours", icon: "hours", permission: "staff.own" }],
+  },
 };
 export const MODULE_KEYS = Object.keys(MODULES) as ModuleKey[];
 
@@ -115,7 +139,7 @@ const moduleConfig = <S extends z.ZodType>(settings: S, defaults: z.input<S>) =>
   z.object({ enabled: z.boolean(), settings }).prefault({ enabled: false, settings: defaults } as never);
 
 export const Config = z
-  .object({ modules: z.object({ customers: moduleConfig(CustomersSettings, {}), sales: moduleConfig(SalesSettings, salesDefaults), jobs: moduleConfig(JobsSettings, jobsDefaults), billing: moduleConfig(BillingSettings, billingDefaults) }) })
+  .object({ modules: z.object({ customers: moduleConfig(CustomersSettings, {}), sales: moduleConfig(SalesSettings, salesDefaults), jobs: moduleConfig(JobsSettings, jobsDefaults), billing: moduleConfig(BillingSettings, billingDefaults), staff: moduleConfig(z.object({}), {}), portal: moduleConfig(PortalSettings, portalDefaults) }) })
   .superRefine((c, ctx) => {
     for (const k of MODULE_KEYS) {
       if (MODULES[k].core && !c.modules[k].enabled) ctx.addIssue({ code: "custom", message: `${MODULES[k].name} can't be turned off.` });
@@ -130,6 +154,7 @@ export const defaultConfig = (): Config => ({
   modules: {
     customers: { enabled: true, settings: {} }, sales: { enabled: true, settings: structuredClone(salesDefaults) },
     jobs: { enabled: true, settings: structuredClone(jobsDefaults) }, billing: { enabled: true, settings: structuredClone(billingDefaults) },
+    staff: { enabled: true, settings: {} }, portal: { enabled: true, settings: structuredClone(portalDefaults) },
   },
 });
 
@@ -139,6 +164,7 @@ export const ConfigChange = z.union([
   z.object({ op: z.literal("set_settings"), module: z.literal("sales"), settings: SalesSettings }),
   z.object({ op: z.literal("set_settings"), module: z.literal("jobs"), settings: JobsSettings }),
   z.object({ op: z.literal("set_settings"), module: z.literal("billing"), settings: BillingSettings }),
+  z.object({ op: z.literal("set_settings"), module: z.literal("portal"), settings: PortalSettings }),
 ]);
 export type ConfigChange = z.infer<typeof ConfigChange>;
 

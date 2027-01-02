@@ -131,7 +131,7 @@ export async function workJourney({ owner, technician: tess, rival, url, rivalUr
   await owner.getByRole("heading", { name: "Appointments" }).locator("..").getByRole("button", { name: "Book" }).click();
   await dialog(owner).getByLabel("What it's for").fill("Measure the porch");
   await book("10:00");
-  await dialog(owner).getByText("Already booked then").waitFor();
+  await dialog(owner).getByText("Not free then").waitFor();
   await shot(owner, "49-double-booking");
   await confirm(owner, "Book anyway");
   await owner.getByText("Measure the porch").first().waitFor();

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Document, Letterhead, Signature, Terms } from "@/components/document";
+import { BackToPortal } from "@/components/back-to-portal";
 import { publicBusiness, PublicSheet } from "@/components/public-page";
 import { calendarDay } from "@/components/shell";
 import { PrintButton } from "@/components/work-client";
@@ -18,6 +19,7 @@ export default async function PublicEstimatePage({ params }: { params: Promise<{
   const b = await publicBusiness(e.tenantId);
   return (
     <PublicSheet color={b.color}>
+      <BackToPortal tenantId={e.tenantId} />
       <Letterhead name={b.name} logo={b.logoSrc} lines={e.letterhead} email={e.email} phone={e.phone} title={`Estimate ${e.number}`} />
       {e.status !== "sent" && <p role="status" className={`mt-6 rounded-md px-4 py-3 font-semibold ${e.status === "approved" ? "bg-good-wash text-good" : "bg-wash"}`}>{e.status === "approved" ? `Approved by ${e.signer} on ${calendarDay(e.decidedOn!)}. Thank you, we'll be in touch about the next step.` : `Declined on ${calendarDay(e.decidedOn!)}.`}</p>}
       <Document d={e} toLabel="Prepared for" dates={[...(e.sentOn ? [["Date", e.sentOn] as [string, string]] : []), ["Valid until", e.validUntil]]}>

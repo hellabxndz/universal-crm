@@ -43,7 +43,7 @@ export function VisitForm({ action, values, people, titleHint, needsTitle, save,
       <TextArea label="Notes for this visit" name="notes" maxLength={2000} rows={2} defaultValue={values.notes} />
       {clash && (
         <div role="alert" className="rounded-md bg-warn-wash px-3 py-2 text-warn">
-          <p className="font-semibold">Already booked then</p>
+          <p className="font-semibold">Not free then</p>
           <ul>{clash.map((c) => <li key={c}>{c}</li>)}</ul>
         </div>
       )}
@@ -98,7 +98,7 @@ export function ScheduleBoard({ by, columns, cards, editable }: { by: "day" | "p
     <>
       {asked && (
         <div role="alert" className={`mb-4 rounded-md px-4 py-3 ${asked.error ? "bg-bad-wash text-bad" : "bg-warn-wash text-warn"}`}>
-          {asked.error ?? <><p className="font-semibold">Not moved: already booked then</p>{asked.conflicts!.map((c) => <p key={c}>{c}</p>)}</>}
+          {asked.error ?? <><p className="font-semibold">Not moved: someone isn&apos;t free then</p>{asked.conflicts!.map((c) => <p key={c}>{c}</p>)}</>}
           {asked.again && <div className="mt-2 flex gap-2"><button type="button" className="btn-plain btn-sm" disabled={pending} onClick={asked.again}>Move it anyway</button><button type="button" className="btn-plain btn-sm" onClick={() => setAsked(null)}>Leave it</button></div>}
         </div>
       )}
@@ -202,7 +202,7 @@ const SignFields = ({ required }: { required?: boolean }) => (
 export function CompleteForm({ jobId, left }: { jobId: string; left: number }) {
   return (
     <Form action={complete.bind(null, jobId)} className="max-w-xl space-y-5">
-      <TextArea label="What was done" name="report" required maxLength={10000} rows={4} hint="This goes on the completion report the customer can keep." />
+      <TextArea label="What was done" name="report" required maxLength={10000} rows={4} hint="The customer can read this on the completion report and in the customer portal." />
       {left > 0 && <label className="flex items-start gap-2"><input type="checkbox" name="leaveSteps" value="1" className="mt-1 size-4 accent-(--brand-ink)" />Finish with {left} checklist {left === 1 ? "step" : "steps"} not ticked</label>}
       <SignFields />
       <Submit className="btn-primary max-sm:h-12 max-sm:w-full">Complete job</Submit>

@@ -5,8 +5,10 @@ import { schema, type Tx } from "@/db";
 import type { JobStatus } from "@/db/schema";
 import { editableCustomer } from "@/lib/customers/service";
 import { UserError } from "@/lib/errors";
+import { wallClock } from "@/lib/format";
 import { dateOnly, optionalText } from "@/lib/input";
 import { inModule } from "@/lib/modules/config";
+import type { Config } from "@/lib/modules/registry";
 import { writeAudit, type Actor } from "@/lib/workspace/audit";
 import { assignee } from "@/lib/workspace/people";
 import { record, workspaceNow } from "./events";
@@ -24,20 +26,41 @@ export const AppointmentInput = z.object({
   minutes: z.coerce.number("Choose how long it takes.").int().min(5, "Choose how long it takes.").max(14 * 1440, "Use at most 14 days."),
   people: z.array(z.uuid("Choose people from the list.")).max(50).transform((p) => [...new Set(p)]),
 });
-export type Conflict = { person: string; title: string; startsAt: Date; endsAt: Date };
+/** Another visit at the same time, or a reason from their hours or time off. */
+export type Conflict = { person: string; title: string; startsAt: Date; endsAt: Date } | { person: string; away: string };
 export type Booking = { id: string } | { conflicts: Conflict[] };
 
 // A visit planned for after its job was finished no longer happens. It comes back if the job is reopened.
 const live = (a: string, j: string) => sql.raw(`(${a}.cancelled_at is null and (${j}.id is null or ${j}.status in ('open', 'in_progress') or (${j}.status = 'completed' and ${a}.starts_at <= ${j}.completed_at)))`);
 
-async function conflictsFor(tx: Tx, people: string[], startsAt: Date, endsAt: Date, except?: string): Promise<Conflict[]> {
+/** Customers booking in the portal take the same lock alone, so the two can't give out one slot twice. */
+const holdCalendar = (tx: Tx, actor: Actor) => tx.execute(sql`select pg_advisory_xact_lock_shared(hashtextextended(${actor.tenantId}::text, 4))`);
+
+async function awayFor(tx: Tx, people: string[], startsAt: Date, endsAt: Date): Promise<Conflict[]> {
+  const rows = await tx.execute<{ person: string; off_from: string | null; off_to: string | null; starts: string | null; ends: string | null }>(sql`
+    with v as (select ${startsAt.toISOString()}::timestamptz at time zone s.timezone as a, ${endsAt.toISOString()}::timestamptz at time zone s.timezone as b from ${schema.tenantSettings} s)
+    select u.name as person, o.starts_on::text as off_from, o.ends_on::text as off_to, to_char(h.starts, 'HH24:MI') as starts, to_char(h.ends, 'HH24:MI') as ends
+    from v cross join ${users} u
+      left join lateral (select * from app.people_off(v.a::date, (v.b - interval '1 second')::date) x where x.user_id = u.id order by x.starts_on limit 1) o on true
+      left join ${schema.workHours} h on h.user_id = u.id and h.weekday = extract(isodow from v.a)
+    where u.id in ${people} and (o.user_id is not null or (
+      -- Hours are only compared for a visit within one day, and for people who have any.
+      v.a::date = (v.b - interval '1 second')::date and exists (select 1 from ${schema.workHours} w where w.user_id = u.id)
+      and not coalesce(v.a::time >= h.starts and v.b <= v.a::date + h.ends, false)))
+    order by u.name`);
+  const date = (d: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+  return rows.map((r) => ({ person: r.person, away: r.off_from ? `off ${r.off_from === r.off_to ? date(r.off_from) : `${date(r.off_from)} to ${date(r.off_to!)}`}` : r.starts ? `works ${wallClock(r.starts)} to ${wallClock(r.ends!)} that day` : "doesn't usually work that day" }));
+}
+
+async function conflictsFor(tx: Tx, config: Config, people: string[], startsAt: Date, endsAt: Date, except?: string): Promise<Conflict[]> {
   if (!people.length) return [];
+  const away = config.modules.staff.enabled ? await awayFor(tx, people, startsAt, endsAt) : [];
   const rows = await tx.execute<{ person: string; title: string; starts_at: string | Date; ends_at: string | Date }>(sql`
     select u.name as person, coalesce(a.title, j.title) as title, a.starts_at, a.ends_at
     from ${appointments} a join ${appointmentPeople} p on p.appointment_id = a.id join ${users} u on u.id = p.user_id left join ${jobs} j on j.id = a.job_id
     where p.user_id in ${people} and ${live("a", "j")} and a.starts_at < ${endsAt.toISOString()}::timestamptz and a.ends_at > ${startsAt.toISOString()}::timestamptz ${except ? sql`and a.id <> ${except}` : sql``}
     order by a.starts_at, u.name limit 10`);
-  return rows.map((r) => ({ person: r.person, title: r.title, startsAt: new Date(r.starts_at), endsAt: new Date(r.ends_at) }));
+  return [...away, ...rows.map((r) => ({ person: r.person, title: r.title, startsAt: new Date(r.starts_at), endsAt: new Date(r.ends_at) }))];
 }
 
 /** A date and clock time where the business is, as a moment. */
@@ -74,13 +97,14 @@ async function setPeople(tx: Tx, actor: Actor, appointmentId: string, people: st
 export async function bookAppointment(actor: Actor, t: Target, raw: z.input<typeof AppointmentInput>, anyway = false): Promise<Booking> {
   const { date, time, minutes, people, ...input } = AppointmentInput.parse(raw);
   if (t.type !== "job" && !input.title) throw new UserError("Enter what the appointment is for.");
-  return inModule(actor, "jobs.edit", async (tx) => {
+  return inModule(actor, "jobs.edit", async (tx, config) => {
     const { name, access } = await target(tx, t);
     const { timezone } = await workspaceNow(tx);
     const startsAt = await moment(tx, date, time, timezone);
     const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
+    await holdCalendar(tx, actor);
     if (!anyway) {
-      const conflicts = await conflictsFor(tx, people, startsAt, endsAt);
+      const conflicts = await conflictsFor(tx, config, people, startsAt, endsAt);
       if (conflicts.length) return { conflicts };
     }
     const [a] = await tx.insert(appointments).values({ tenantId: actor.tenantId, ...column(t), ...input, startsAt, endsAt, createdBy: actor.userId }).returning({ id: appointments.id });
@@ -101,11 +125,12 @@ async function lockAppointment(tx: Tx, id: string) {
   return { a, t, people };
 }
 
-async function change(tx: Tx, actor: Actor, id: string, next: { startsAt: Date; endsAt: Date; people: string[]; title?: string | null; notes?: string | null }, anyway: boolean): Promise<Booking> {
+async function change(tx: Tx, actor: Actor, config: Config, id: string, next: { startsAt: Date; endsAt: Date; people: string[]; title?: string | null; notes?: string | null }, anyway: boolean): Promise<Booking> {
   const { a, t, people: before } = await lockAppointment(tx, id);
   const { name, access } = await target(tx, t);
+  await holdCalendar(tx, actor);
   if (!anyway) {
-    const conflicts = await conflictsFor(tx, next.people, next.startsAt, next.endsAt, id);
+    const conflicts = await conflictsFor(tx, config, next.people, next.startsAt, next.endsAt, id);
     if (conflicts.length) return { conflicts };
   }
   const { people, ...values } = next;
@@ -119,16 +144,16 @@ async function change(tx: Tx, actor: Actor, id: string, next: { startsAt: Date; 
 
 export async function updateAppointment(actor: Actor, id: string, raw: z.input<typeof AppointmentInput>, anyway = false): Promise<Booking> {
   const { date, time, minutes, ...input } = AppointmentInput.parse(raw);
-  return inModule(actor, "jobs.edit", async (tx) => {
+  return inModule(actor, "jobs.edit", async (tx, config) => {
     const startsAt = await moment(tx, date, time, (await workspaceNow(tx)).timezone);
-    return change(tx, actor, id, { ...input, startsAt, endsAt: new Date(startsAt.getTime() + minutes * 60_000) }, anyway);
+    return change(tx, actor, config, id, { ...input, startsAt, endsAt: new Date(startsAt.getTime() + minutes * 60_000) }, anyway);
   });
 }
 
 /** From dragging on the calendar: to another day at the same clock time, or from one person to another. */
 export async function moveAppointment(actor: Actor, id: string, to: { date?: string; from?: string | null; to?: string | null }, anyway = false): Promise<Booking> {
   if (to.date) dateOnly.parse(to.date);
-  return inModule(actor, "jobs.edit", async (tx) => {
+  return inModule(actor, "jobs.edit", async (tx, config) => {
     const { a, people } = await lockAppointment(tx, id);
     const length = a.endsAt.getTime() - a.startsAt.getTime();
     let startsAt = a.startsAt;
@@ -138,7 +163,7 @@ export async function moveAppointment(actor: Actor, id: string, to: { date?: str
       startsAt = await moment(tx, to.date, r!.t, timezone);
     }
     const next = to.from === undefined && to.to === undefined ? people : [...new Set([...people.filter((p) => p !== to.from), ...(to.to ? [to.to] : [])])];
-    return change(tx, actor, id, { startsAt, endsAt: new Date(startsAt.getTime() + length), people: next }, anyway);
+    return change(tx, actor, config, id, { startsAt, endsAt: new Date(startsAt.getTime() + length), people: next }, anyway);
   });
 }
 

@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { AwsClient } from "aws4fetch";
 import { errorFields, log } from "./log";
 
@@ -43,6 +44,16 @@ export async function peek(key: string): Promise<{ size: number; head: Buffer } 
   if (!res.ok) throw new Error(`Storage answered ${res.status}`);
   const total = res.headers.get("content-range")?.split("/")[1] ?? res.headers.get("content-length");
   return { size: Number(total), head: Buffer.from(await res.arrayBuffer()).subarray(0, 64) };
+}
+
+/** The SHA-256 of a stored object, read as a stream. Names the exact bytes someone was asked to sign. */
+export async function fingerprint(key: string) {
+  const { base, client } = connected();
+  const res = await client.fetch(`${base}/${key}`, { signal: AbortSignal.timeout(30_000) });
+  if (!res.ok || !res.body) throw new Error(`Storage answered ${res.status}`);
+  const hash = createHash("sha256");
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) hash.update(chunk);
+  return hash.digest("hex");
 }
 
 /** Failures are logged, not thrown: the record is already gone and nobody can reach the object. */

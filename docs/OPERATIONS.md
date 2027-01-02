@@ -5,7 +5,7 @@
 The app is a standard Next.js server; any Node 22 host works, including Vercel.
 
 1. Create a PostgreSQL 15+ database. The migration user needs `CREATEROLE` and must own the database.
-2. Set every variable in `.env.example`. Give the running app the three restricted URLs, **not** `DATABASE_OWNER_URL`. Use a different strong password for each role.
+2. Set every variable in `.env.example`. Give the running app the four restricted URLs, **not** `DATABASE_OWNER_URL`. Use a different strong password for each role.
 3. Run `npm run db:migrate` from a trusted machine or a separate release job, over a direct connection rather than a transaction pooler. Migrate before releasing the code that needs it.
 4. Point `ROOT_DOMAIN` and a wildcard `*.ROOT_DOMAIN` at the app. Without wildcard DNS, set `WORKSPACE_SUBDOMAINS=off`.
 5. Run `npm run platform:create-admin` once.
@@ -21,6 +21,12 @@ Customer photos and documents need an S3-compatible bucket. Until the `S3_*` var
 2. Create a key that can only read, write and delete objects in that bucket.
 3. Allow browsers to upload: a CORS rule with your workspace origins (`https://*.ROOT_DOMAIN` and any custom domains), method `PUT`, header `content-type`.
 4. Set the variables in `.env.example` and restart.
+
+## Customer portal
+
+Every workspace has one at `https://<workspace>.ROOT_DOMAIN/portal`. It needs `DATABASE_PORTAL_URL`. When upgrading from a release without it, set that variable and run `npm run db:migrate` before releasing; the new code doesn't start without it.
+
+Customers sign in with a link sent by email, so set the email variables in `.env.example` before businesses use it. Until then the team makes a link on the customer's record and sends it themselves.
 
 ## Online payments
 
@@ -46,8 +52,8 @@ Restore into a new database, run `npm run db:migrate` (it also sets the role pas
 ## Rotating secrets
 
 - **Encryption key:** put a new `v2:…` first in `ENCRYPTION_KEYS` and keep the old one after it. New data uses the first; old data stays readable.
-- **Database role passwords:** change them in the three URLs and run `npm run db:migrate`, then restart the app.
-- **Everyone's sessions:** `delete from sessions;` as the owner signs everyone out.
+- **Database role passwords:** change them in the four URLs and run `npm run db:migrate`, then restart the app.
+- **Everyone's sessions:** `delete from sessions;` as the owner signs every team member out, and `delete from portal_sessions;` every portal customer.
 
 ## Common requests
 

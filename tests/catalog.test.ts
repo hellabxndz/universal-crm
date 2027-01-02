@@ -31,7 +31,7 @@ describe("every table", () => {
   });
 
   it("is never owned by a runtime role, and views don't bypass policies", async () => {
-    expect(await owner`select relname from pg_class where relnamespace = 'public'::regnamespace and relowner in (select oid from pg_roles where rolname in ('os_app', 'os_auth', 'os_platform'))`).toHaveLength(0);
+    expect(await owner`select relname from pg_class where relnamespace = 'public'::regnamespace and relowner in (select oid from pg_roles where rolname in ('os_app', 'os_auth', 'os_platform', 'os_portal'))`).toHaveLength(0);
     expect(await owner`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('v', 'm') and not coalesce(reloptions::text like '%security_invoker=true%', false)`).toHaveLength(0);
   });
 
@@ -67,8 +67,19 @@ describe("runtime roles", () => {
     expect(Object.entries(r!).filter(([, allowed]) => allowed)).toEqual([]);
   });
 
+  it("let a business's customers read only their own rows, and change nothing directly", async () => {
+    const policies = await owner<{ tablename: string; cmd: string; qual: string }[]>`select tablename, cmd, qual from pg_policies where schemaname = 'public' and 'os_portal' = any(roles)`;
+    expect(policies.length).toBeGreaterThan(8);
+    expect(policies.filter((p) => p.cmd !== "SELECT" || !/^\(?\(tenant_id = \( SELECT app\.portal_tenant\(\)/.test(p.qual))).toEqual([]);
+    // Either the customer is named in the policy, or the row is reached through a table whose policy names them.
+    const through = /SELECT app\.portal_customer\(\)|FROM invoices/;
+    expect(policies.filter((p) => p.tablename !== "tenant_settings" && !through.test(p.qual))).toEqual([]);
+    expect(await owner`select c.relname, p.priv from pg_class c, unnest(array['insert','update','delete']) p(priv) where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+      and (has_table_privilege('os_portal', c.oid, p.priv) or (p.priv <> 'delete' and has_any_column_privilege('os_portal', c.oid, p.priv)))`).toHaveLength(0);
+  });
+
   it("can't edit or erase either activity log", async () => {
-    const rows = await owner`select r.role, t.name, p.priv from unnest(array['os_app','os_auth','os_platform']) r(role), unnest(array['audit_log','platform_audit_log']) t(name), unnest(array['update','delete','truncate']) p(priv)
+    const rows = await owner`select r.role, t.name, p.priv from unnest(array['os_app','os_auth','os_platform','os_portal']) r(role), unnest(array['audit_log','platform_audit_log']) t(name), unnest(array['update','delete','truncate']) p(priv)
       where has_table_privilege(r.role, t.name, p.priv)`;
     expect(rows).toHaveLength(0);
   });

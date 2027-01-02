@@ -1,6 +1,6 @@
 /**
  * Applies db/migrations/*.sql in order as the owner role, each in its own transaction, and makes sure
- * the three runtime roles exist. Applied files are checksummed: editing one afterwards is an error.
+ * the four runtime roles exist. Applied files are checksummed: editing one afterwards is an error.
  */
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { config } from "dotenv";
 import postgres from "postgres";
 import { normalizeDatabaseUrl } from "./url";
 
-const RUNTIME_ROLES = { os_app: "DATABASE_APP_URL", os_auth: "DATABASE_AUTH_URL", os_platform: "DATABASE_PLATFORM_URL" };
+const RUNTIME_ROLES = { os_app: "DATABASE_APP_URL", os_auth: "DATABASE_AUTH_URL", os_platform: "DATABASE_PLATFORM_URL", os_portal: "DATABASE_PORTAL_URL" };
 
 export async function migrate(env: Record<string, string | undefined> = process.env, log: (m: string) => void = console.log) {
   const missing = ["DATABASE_OWNER_URL", ...Object.values(RUNTIME_ROLES)].filter((k) => !env[k]);

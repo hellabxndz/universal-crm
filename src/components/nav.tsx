@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { BookUser, Building2, CalendarDays, CircleUserRound, ClipboardList, FileText, House, Menu, Receipt, ScrollText, Settings, SquareKanban, UsersRound, X } from "lucide-react";
+import { BookUser, Building2, CalendarDays, CalendarClock, CircleUserRound, ClipboardList, FileText, House, Inbox, ListTodo, Menu, Receipt, ScrollText, Settings, SquareKanban, UsersRound, X } from "lucide-react";
 
-const ICONS = { home: House, customers: BookUser, leads: SquareKanban, schedule: CalendarDays, jobs: ClipboardList, estimates: FileText, invoices: Receipt, team: UsersRound, activity: ScrollText, settings: Settings, account: CircleUserRound, workspaces: Building2 };
+const ICONS = { home: House, customers: BookUser, leads: SquareKanban, schedule: CalendarDays, jobs: ClipboardList, estimates: FileText, invoices: Receipt, inbox: Inbox, tasks: ListTodo, hours: CalendarClock, team: UsersRound, activity: ScrollText, settings: Settings, account: CircleUserRound, workspaces: Building2 };
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS };
 
 export function Nav({ items, brand, footer }: { items: NavItem[]; brand: React.ReactNode; footer: React.ReactNode }) {

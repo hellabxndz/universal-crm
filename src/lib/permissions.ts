@@ -33,6 +33,11 @@ const PERMISSIONS = {
   "payments.connect": ["owner"],
   "catalog.manage": ["owner", "admin", "manager"],
   "finance.view": ["owner", "admin", "manager"],
+  // One's own hours, time off and tasks. Managers also see and settle everyone else's.
+  "staff.own": ["owner", "admin", "manager", "sales", "technician", "receptionist"],
+  "staff.manage": ["owner", "admin", "manager"],
+  "portal.use": ["owner", "admin", "manager", "sales", "receptionist"],
+  "agreements.send": ["owner", "admin", "manager", "sales"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

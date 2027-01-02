@@ -72,8 +72,11 @@ export async function salesJourney({ owner, technician, rival, url, rivalUrl, pe
   await owner.goto(`${url}/leads`);
   const column = (name: string) => owner.getByRole("region", { name, exact: true });
   await column("New").getByText("Hannah Hale").waitFor();
+  // Wide enough that the board doesn't scroll under the drag.
+  await owner.setViewportSize({ width: 2000, height: 860 });
   await column("New").getByRole("listitem").filter({ hasText: "Marcus Webb" }).dragTo(column("Inspection booked"), { sourcePosition: { x: 120, y: 42 } });
   await column("Inspection booked").getByText("Marcus Webb").waitFor();
+  await owner.setViewportSize({ width: 1280, height: 860 });
   await owner.getByLabel("Stage for Hannah Hale").selectOption({ label: "Contacted" });
   await column("Contacted").getByText("Hannah Hale").waitFor();
   await owner.waitForLoadState("networkidle");
