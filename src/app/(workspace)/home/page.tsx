@@ -2,11 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CircleCheck, Circle } from "lucide-react";
 import { FollowUpRow } from "@/components/record";
+import { visitHref, visitTime } from "@/components/work";
 import { day, PageTitle } from "@/components/shell";
 import { allowed, readerOf, requireMember } from "@/lib/auth/context";
+import { approvedWaiting } from "@/lib/billing/estimates";
+import { overdueCount } from "@/lib/billing/invoices";
 import { myFollowUps } from "@/lib/customers/timeline";
 import { todayIn } from "@/lib/format";
 import { can, ROLE_INFO } from "@/lib/permissions";
+import { listJobs, runningClock } from "@/lib/work/jobs";
+import { listSchedule } from "@/lib/work/schedule";
 import { listOpenInvitations, listTeam } from "@/lib/workspace/team";
 
 export const metadata: Metadata = { title: "Home" };
@@ -18,6 +23,18 @@ export default async function HomePage() {
   const [team, invited] = manages ? await Promise.all([listTeam(readerOf(m)), listOpenInvitations(readerOf(m))]) : [[], []];
   const today = todayIn(m.settings.timezone);
   const due = allowed(m, "customers.view") ? await myFollowUps(readerOf(m), today) : null;
+  const actor = readerOf(m);
+  const works = allowed(m, "jobs.view");
+  const [visits, running, unscheduled, approved, overdue] = await Promise.all([
+    works ? listSchedule(actor, today, today, actor.userId) : null, works ? runningClock(actor) : null, allowed(m, "jobs.edit") ? listJobs(actor, "unscheduled") : null,
+    allowed(m, "estimates.edit") ? approvedWaiting(actor) : 0, allowed(m, "invoices.edit") ? overdueCount(actor) : 0,
+  ]);
+  const jobsWaiting = unscheduled?.total ?? 0;
+  const waiting = [
+    approved > 0 && { href: "/estimates?view=approved", text: `${approved} approved ${approved === 1 ? "estimate has" : "estimates have"} no job or invoice yet` },
+    jobsWaiting > 0 && { href: "/jobs?view=unscheduled", text: `${jobsWaiting} ${jobsWaiting === 1 ? "job needs" : "jobs need"} a date` },
+    overdue > 0 && { href: "/invoices?view=overdue", text: `${overdue} ${overdue === 1 ? "invoice is" : "invoices are"} overdue` },
+  ].filter((w) => !!w);
   const active = team.filter((t) => t.status === "active").length;
   const steps = [
     ...(manages
@@ -33,6 +50,18 @@ export default async function HomePage() {
   return (
     <>
       <PageTitle title={`Hello, ${first}`} />
+      {running && <p className="mb-8 rounded-md bg-warn-wash px-4 py-3 text-warn">You&apos;re clocked in on <Link href={`/jobs/${running.jobId}`} className="font-semibold underline">{running.title}</Link>.</p>}
+      {visits && (
+        <section className="mb-10">
+          <h2 className="mb-2 font-semibold">Your schedule today</h2>
+          {visits.length ? (
+            <ul className="border-t border-line">
+              {visits.map((v) => <li key={v.id} className="border-b border-line py-3"><p className="text-sm text-soft">{visitTime(v, m.settings.timezone)}</p><p><Link href={visitHref(v)} className="link">{v.title}</Link>, {v.who}</p>{v.address && <p className="text-sm text-soft">{v.address}</p>}</li>)}
+            </ul>
+          ) : <p className="text-soft">Nothing is booked for you today. <Link href="/schedule" className="link">See the week</Link></p>}
+        </section>
+      )}
+      {waiting.length > 0 && <section className="mb-10"><h2 className="mb-2 font-semibold">Waiting for someone</h2><ul className="space-y-1">{waiting.map((w) => <li key={w.href}><Link href={w.href} className="link">{w.text}</Link></li>)}</ul></section>}
       {due && (
         <section className="mb-10">
           <h2 className="mb-2 font-semibold">Follow-ups due</h2>

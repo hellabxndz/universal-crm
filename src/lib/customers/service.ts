@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, ilike, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { schema, type Tx } from "@/db";
 import { UserError } from "@/lib/errors";
@@ -9,7 +9,7 @@ import { writeAudit, type Actor } from "@/lib/workspace/audit";
 import { findMatches, type Match } from "./duplicates";
 import { deleteObjects } from "./files";
 
-const { customers, customerContacts, customerAddresses, leads, files } = schema;
+const { customers, customerContacts, customerAddresses, leads, files, invoices } = schema;
 export const CUSTOMER_PAGE = 50;
 
 const tagList = z
@@ -131,10 +131,14 @@ export const setArchived = (actor: Actor, id: string, archived: boolean) =>
     await writeAudit(tx, actor, archived ? "customer.archived" : "customer.restored", { entityType: "customer", entityId: id, details: { name: c.name } });
   });
 
-/** Erases the customer with everything attached: contacts, notes, files and leads. */
+/** Erases the customer with everything attached. Refused once they have been billed: those are the business's books. */
 export async function deleteCustomer(actor: Actor, id: string) {
   const keys = await inModule(actor, "customers.delete", async (tx) => {
     const c = await editableCustomer(tx, id);
+    const theirs = sql`${invoices.customerId} in (select x.id from ${customers} x where x.id = ${id} or x.merged_into_id = ${id})`;
+    const [billed] = await tx.select({ n: sql<number>`count(*)::int` }).from(invoices).where(and(theirs, ne(invoices.status, "draft")));
+    if (billed!.n) throw new UserError("This customer has invoices, which your financial records need. Archive them instead.");
+    await tx.delete(invoices).where(theirs);
     const stored = await tx.select({ id: files.id }).from(files).innerJoin(customers, eq(customers.id, files.customerId)).where(or(eq(customers.id, id), eq(customers.mergedIntoId, id)));
     const [n] = await tx.select({ leads: sql<number>`count(*)::int` }).from(leads).where(eq(leads.customerId, id));
     const gone = await tx.delete(customers).where(eq(customers.id, id)).returning({ id: customers.id });

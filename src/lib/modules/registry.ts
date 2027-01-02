@@ -30,6 +30,28 @@ const SalesSettings = z.object({
   sources: retirable("source", "sources", 30),
   lostReasons: retirable("lost reason", "lost reasons", 30),
 });
+
+const JobsSettings = z.object({
+  checklists: z.array(option("checklist", 60).extend({ items: z.array(z.string().trim().min(1).max(200, "Use shorter checklist steps, up to 200 characters.")).min(1, "Give every checklist at least one step.").max(50, "Use at most 50 steps in a checklist.") }))
+    .max(50, "Use at most 50 checklists.").superRefine(distinct("checklists")),
+});
+export type JobsSettings = z.infer<typeof JobsSettings>;
+
+const days = (what: string, max: number) => z.number(`Enter ${what}.`).int(`Enter ${what} as a whole number.`).min(0, `Enter ${what}.`).max(max, `Use at most ${max} days.`);
+const words = (what: string, max: number) => z.string().trim().max(max, `Shorten ${what}.`);
+const BillingSettings = z.object({
+  // Thousandths of a percent, so 8.875% is exact.
+  taxRates: z.array(option("tax", 60).extend({ rate: z.number().int().min(0).max(100_000, "A tax rate can't be over 100%.") })).max(30, "Use at most 30 tax rates.").superRefine(distinct("taxes")),
+  defaultTax: z.string().nullable(),
+  estimateDays: days("how long estimates are valid", 365),
+  invoiceDays: days("when invoices are due", 365),
+  estimateTerms: words("the estimate terms", 10_000),
+  invoiceTerms: words("the invoice terms", 10_000),
+  letterhead: words("the letterhead", 400),
+  paymentInstructions: words("the payment instructions", 1000),
+}).refine((b) => b.defaultTax === null || b.taxRates.some((t) => t.key === b.defaultTax), "Choose the usual tax from your list.");
+export type BillingSettings = z.infer<typeof BillingSettings>;
+
 export type SalesSettings = z.infer<typeof SalesSettings>;
 export type Option = { key: string; name: string; retired?: boolean };
 
@@ -49,9 +71,12 @@ const salesDefaults: SalesSettings = {
   lostReasons: options("Price", "Chose a competitor", "No response", "Bad timing", "Outside our area or services", "Other"),
 };
 
-type Nav = { href: string; label: string; icon: "customers" | "leads"; permission: Permission };
+const jobsDefaults: JobsSettings = { checklists: [] };
+const billingDefaults: BillingSettings = { taxRates: [], defaultTax: null, estimateDays: 30, invoiceDays: 14, estimateTerms: "", invoiceTerms: "", letterhead: "", paymentInstructions: "" };
+
+type Nav = { href: string; label: string; icon: "customers" | "leads" | "schedule" | "jobs" | "estimates" | "invoices"; permission: Permission };
 type Manifest = { name: string; description: string; requires: readonly ModuleKey[]; core?: true; permissions: readonly Permission[]; nav: readonly Nav[] };
-export type ModuleKey = "customers" | "sales";
+export type ModuleKey = "customers" | "sales" | "jobs" | "billing";
 
 export const MODULES: Record<ModuleKey, Manifest> = {
   customers: {
@@ -69,6 +94,20 @@ export const MODULES: Record<ModuleKey, Manifest> = {
     permissions: ["leads.view", "leads.edit", "leads.delete"],
     nav: [{ href: "/leads", label: "Leads", icon: "leads", permission: "leads.view" }],
   },
+  jobs: {
+    name: "Scheduling and jobs",
+    description: "Calendar, work orders, technician assignment, checklists, photos, time and sign-off.",
+    requires: ["customers"],
+    permissions: ["jobs.view", "jobs.work", "jobs.edit", "jobs.supervise"],
+    nav: [{ href: "/schedule", label: "Schedule", icon: "schedule", permission: "jobs.view" }, { href: "/jobs", label: "Jobs", icon: "jobs", permission: "jobs.view" }],
+  },
+  billing: {
+    name: "Estimates and invoices",
+    description: "Services and prices, estimates customers approve online, invoices, payments and money reports.",
+    requires: ["customers"],
+    permissions: ["estimates.view", "estimates.edit", "invoices.view", "invoices.edit", "payments.record", "payments.refund", "payments.connect", "catalog.manage", "finance.view"],
+    nav: [{ href: "/estimates", label: "Estimates", icon: "estimates", permission: "estimates.view" }, { href: "/invoices", label: "Invoices", icon: "invoices", permission: "invoices.view" }],
+  },
 };
 export const MODULE_KEYS = Object.keys(MODULES) as ModuleKey[];
 
@@ -76,7 +115,7 @@ const moduleConfig = <S extends z.ZodType>(settings: S, defaults: z.input<S>) =>
   z.object({ enabled: z.boolean(), settings }).prefault({ enabled: false, settings: defaults } as never);
 
 export const Config = z
-  .object({ modules: z.object({ customers: moduleConfig(CustomersSettings, {}), sales: moduleConfig(SalesSettings, salesDefaults) }) })
+  .object({ modules: z.object({ customers: moduleConfig(CustomersSettings, {}), sales: moduleConfig(SalesSettings, salesDefaults), jobs: moduleConfig(JobsSettings, jobsDefaults), billing: moduleConfig(BillingSettings, billingDefaults) }) })
   .superRefine((c, ctx) => {
     for (const k of MODULE_KEYS) {
       if (MODULES[k].core && !c.modules[k].enabled) ctx.addIssue({ code: "custom", message: `${MODULES[k].name} can't be turned off.` });
@@ -87,12 +126,19 @@ export const Config = z
   });
 export type Config = z.infer<typeof Config>;
 
-export const defaultConfig = (): Config => ({ modules: { customers: { enabled: true, settings: {} }, sales: { enabled: true, settings: structuredClone(salesDefaults) } } });
+export const defaultConfig = (): Config => ({
+  modules: {
+    customers: { enabled: true, settings: {} }, sales: { enabled: true, settings: structuredClone(salesDefaults) },
+    jobs: { enabled: true, settings: structuredClone(jobsDefaults) }, billing: { enabled: true, settings: structuredClone(billingDefaults) },
+  },
+});
 
 /** The only ways a configuration can change. People, templates and the AI assistant all go through these. */
-export const ConfigChange = z.discriminatedUnion("op", [
+export const ConfigChange = z.union([
   z.object({ op: z.literal("enable_module"), module: z.enum(MODULE_KEYS), enabled: z.boolean() }),
   z.object({ op: z.literal("set_settings"), module: z.literal("sales"), settings: SalesSettings }),
+  z.object({ op: z.literal("set_settings"), module: z.literal("jobs"), settings: JobsSettings }),
+  z.object({ op: z.literal("set_settings"), module: z.literal("billing"), settings: BillingSettings }),
 ]);
 export type ConfigChange = z.infer<typeof ConfigChange>;
 
@@ -100,7 +146,7 @@ export function applyChanges(config: Config, changes: ConfigChange[]): Config {
   const next = structuredClone(config);
   for (const c of changes) {
     if (c.op === "enable_module") next.modules[c.module].enabled = c.enabled;
-    else next.modules[c.module].settings = c.settings;
+    else Object.assign(next.modules[c.module], { settings: c.settings });
   }
   return Config.parse(next);
 }

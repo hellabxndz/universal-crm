@@ -22,6 +22,17 @@ Customer photos and documents need an S3-compatible bucket. Until the `S3_*` var
 3. Allow browsers to upload: a CORS rule with your workspace origins (`https://*.ROOT_DOMAIN` and any custom domains), method `PUT`, header `content-type`.
 4. Set the variables in `.env.example` and restart.
 
+## Online payments
+
+Businesses can record cash, checks and transfers without any of this. To let their customers pay invoices by card:
+
+1. In the agency's Stripe account, turn on Connect. Each business opens its own Stripe account from **Settings > Estimates and invoices** and is paid directly.
+2. Add a webhook endpoint at `https://ROOT_DOMAIN/api/stripe/webhook` that listens to events on **connected accounts**, with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`, `account.updated` and `account.application.deauthorized`.
+3. Set `STRIPE_SECRET_KEY` and that endpoint's `STRIPE_WEBHOOK_SECRET`, then restart.
+4. Before going live, do all of it in Stripe's test mode on a staging copy: connect an account, pay an invoice, refund it, and check that the invoice follows.
+
+An invoice is marked paid only by Stripe's signed message. If a payment shows in Stripe but not in the app, look for failed deliveries on the webhook and send them again; repeats are harmless. `stripe.payment_unmatched` in the logs means a payment arrived that fits no invoice, and someone should look at it. Refund a card payment in Stripe; the invoice follows.
+
 ## Backups
 
 The repository doesn't set up backups; the database host does. Before the first real customer:

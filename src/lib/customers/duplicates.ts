@@ -5,7 +5,7 @@ import { ForbiddenError, UserError } from "@/lib/errors";
 import { inModule } from "@/lib/modules/config";
 import { writeAudit, type Actor } from "@/lib/workspace/audit";
 
-const { customers, customerContacts, customerAddresses, duplicateDismissals, files, leads, timelineEntries, followUps } = schema;
+const { customers, customerContacts, customerAddresses, duplicateDismissals, files, leads, timelineEntries, followUps, jobs, appointments, estimates, invoices } = schema;
 
 export type Match = { id: string; name: string; email: string | null; phone: string | null; why: string };
 
@@ -63,6 +63,7 @@ export const dismissDuplicate = (actor: Actor, one: string, two: string) =>
 export const FOLLOWS_MERGE = [
   [customerContacts, "customerId"], [customerAddresses, "customerId"], [files, "customerId"], [timelineEntries, "customerId"],
   [followUps, "customerId"], [leads, "customerId"], [leads, "referredById"], [customers, "mergedIntoId"],
+  [jobs, "customerId"], [appointments, "customerId"], [estimates, "customerId"], [invoices, "customerId"],
 ] as const;
 
 /** Moves everything from one customer to another and archives the empty record. Nothing is thrown away. */

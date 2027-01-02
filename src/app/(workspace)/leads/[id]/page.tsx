@@ -5,15 +5,21 @@ import { MatchList } from "@/components/match-list";
 import { ConfirmForm, Select, TextArea } from "@/components/form";
 import { StagePicker, WinButton } from "@/components/lead-actions";
 import { LeadStatusTag } from "@/components/leads";
+import { EstimateList } from "@/components/billing";
 import { Empty, FollowUps, Panel, Timeline } from "@/components/record";
+import { VisitList } from "@/components/work";
+import { VisitDialog } from "@/components/work-client";
 import { day, PageTitle } from "@/components/shell";
 import { allowed, readerOf, requirePage } from "@/lib/auth/context";
+import { estimatesOf } from "@/lib/billing/estimates";
 import { canDeleteOthers, getTimeline, listFollowUps } from "@/lib/customers/timeline";
-import { money, phoneText, telHref, todayIn } from "@/lib/format";
+import { money, phoneText, plusDays, telHref, todayIn } from "@/lib/format";
 import { isId } from "@/lib/input";
 import { labelOf, offered } from "@/lib/modules/registry";
 import { getLead } from "@/lib/sales/leads";
+import { appointmentsFor } from "@/lib/work/schedule";
 import { listAssignable } from "@/lib/workspace/people";
+import { book } from "../../jobs/actions";
 import { eraseLead, linkTo, lose, reopen } from "../actions";
 
 export const metadata: Metadata = { title: "Lead" };
@@ -28,7 +34,10 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   if (!found) notFound();
   const { lead: l, assignee, customerName, referrerName, formName, matches } = found;
   const subject = { type: "lead" as const, id };
-  const [timeline, followUps, people] = await Promise.all([getTimeline(actor, subject), listFollowUps(actor, subject), listAssignable(actor, "leads.view")]);
+  const works = allowed(m, "jobs.view");
+  const [estimates, visits, timeline, followUps, people] = await Promise.all([
+    allowed(m, "estimates.view") ? estimatesOf(actor, { leadId: id }) : null, works ? appointmentsFor(actor, subject) : [], getTimeline(actor, subject), listFollowUps(actor, subject), listAssignable(actor, "leads.view"),
+  ]);
   const { stages, sources, lostReasons } = m.config.modules.sales.settings;
   const edit = allowed(m, "leads.edit") && m.status === "active";
   const open = l.status === "open";
@@ -79,6 +88,12 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               <Fact label="Added">{day(l.createdAt, m.settings.timezone)}</Fact>
             </dl>
           </Panel>
+          {works && (
+            <Panel title="Appointments" action={edit && allowed(m, "jobs.edit") && <VisitDialog small trigger="Book" title={`Book time with ${l.name}`} action={book.bind(null, subject)} values={{ title: "", notes: "", date: plusDays(todayIn(m.settings.timezone), 1), time: "09:00", minutes: 60, people: [l.assignedTo ?? actor.userId] }} people={people} needsTitle save="Book" />}>
+              {visits.length ? <VisitList visits={visits} people={people} timeZone={m.settings.timezone} editable={edit && allowed(m, "jobs.edit")} showTitle /> : <Empty>None booked.</Empty>}
+            </Panel>
+          )}
+          {estimates && <Panel title="Estimates" action={edit && allowed(m, "estimates.edit") && <Link href={`/estimates/new?lead=${id}`} className="btn-plain btn-sm">Add</Link>}>{estimates.length ? <EstimateList rows={estimates} /> : <Empty>None.</Empty>}</Panel>}
           <FollowUps subject={subject} items={followUps} people={people} today={todayIn(m.settings.timezone)} me={actor.userId} editable={edit} />
         </div>
         <div>

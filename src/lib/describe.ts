@@ -1,10 +1,15 @@
 import type { EntryKind, Role } from "@/db/schema";
+import { duration, money } from "./format";
 import { ROLE_INFO } from "./permissions";
 
 const role = (r: unknown) => ROLE_INFO[r as Role]?.label ?? "a member";
 
 const lower = (s: unknown) => String(s).replace(/^./, (c) => c.toLowerCase());
 const ENTRY: Record<EntryKind, string> = { note: "a note", call: "a phone call", email: "an email", text: "a text message", visit: "a visit" };
+
+const job = (d: Record<string, unknown>) => `job ${d.number}, ${d.title}`;
+const doc = (what: string, d: Record<string, unknown>) => `${what} ${d.number}, ${d.title}`;
+const sum = (d: Record<string, unknown>) => money(Number(d.amount), String(d.currency));
 
 const EVENTS: Record<string, (d: Record<string, unknown>) => string> = {
   "auth.signed_in": (d) => (d.second_step === "recovery" ? "signed in with a recovery code" : "signed in"),
@@ -52,6 +57,52 @@ const EVENTS: Record<string, (d: Record<string, unknown>) => string> = {
   "form.updated": (d) => `edited the website form "${d.name}"`,
   "form.enabled": (d) => `turned on the website form "${d.name}"`,
   "form.disabled": (d) => `turned off the website form "${d.name}"`,
+  "catalog.added": (d) => `added ${d.name} to services and prices`,
+  "catalog.updated": (d) => `edited the service ${d.name}`,
+  "catalog.archived": (d) => `stopped offering ${d.name}`,
+  "catalog.restored": (d) => `started offering ${d.name} again`,
+  "appointment.booked": (d) => `booked "${d.title}" with ${d.name}`,
+  "appointment.changed": (d) => `changed the appointment "${d.title}"`,
+  "appointment.cancelled": (d) => `cancelled the appointment "${d.title}"`,
+  "job.created": (d) => `created ${job(d)} for ${d.name}`,
+  "job.updated": (d) => `edited ${job(d)}`,
+  "job.cancelled": (d) => `cancelled ${job(d)}`,
+  "job.reopened": (d) => `reopened ${job(d)}`,
+  "job.deleted": (d) => `deleted ${job(d)}`,
+  "job.started": (d) => `started ${job(d)}`,
+  "job.completed": (d) => `completed ${job(d)}`,
+  "job.signed": (d) => `recorded ${d.signer}'s sign-off on ${job(d)}`,
+  "job.visit_booked": (d) => `booked a visit for job ${d.name}`,
+  "job.visit_changed": (d) => `${d.from ? "moved" : "changed"} a visit for job ${d.name}`,
+  "job.visit_cancelled": (d) => `cancelled a visit for job ${d.name}`,
+  "job.time_saved": (d) => `saved ${duration(Number(d.minutes))} for ${d.who} on ${job(d)}`,
+  "job.time_removed": (d) => `removed a time entry from ${job(d)}`,
+  "job.step_done": (d) => `ticked the step "${d.step}"`,
+  "job.step_undone": (d) => `unticked the step "${d.step}"`,
+  "job.step_removed": (d) => `removed the step "${d.step}"`,
+  "job.checklist_added": (d) => `added checklist steps to ${job(d)}`,
+  "estimate.created": (d) => `started ${doc("estimate", d)}`,
+  "estimate.updated": (d) => `edited ${doc("estimate", d)}`,
+  "estimate.revised": (d) => `changed ${doc("estimate", d)} after sending it`,
+  "estimate.sent": (d) => `sent ${doc("estimate", d)}${d.to ? ` to ${d.to}` : ""}`,
+  "estimate.approved": (d) => `recorded ${d.by}'s approval of ${doc("estimate", d)}`,
+  "estimate.declined": (d) => `recorded that ${d.by} declined ${doc("estimate", d)}`,
+  "estimate.approved_online": (d) => `received ${d.by}'s approval of estimate ${d.number}`,
+  "estimate.declined_online": (d) => `was told that ${d.by} declined estimate ${d.number}`,
+  "estimate.deleted": (d) => `deleted ${doc("estimate", d)}`,
+  "invoice.drafted": (d) => `started the invoice "${d.title}"`,
+  "invoice.updated": (d) => `edited the invoice "${d.title}"`,
+  "invoice.deleted": (d) => `deleted the draft invoice "${d.title}"`,
+  "invoice.issued": (d) => `issued ${doc("invoice", d)}`,
+  "invoice.resent": (d) => `sent ${doc("invoice", d)} again`,
+  "invoice.reminded": (d) => `sent a payment reminder for ${doc("invoice", d)}`,
+  "invoice.voided": (d) => `voided ${doc("invoice", d)}`,
+  "invoice.paid": (d) => `recorded a payment of ${sum(d)} on ${doc("invoice", d)}`,
+  "invoice.refunded": (d) => `recorded a refund of ${sum(d)} on ${doc("invoice", d)}`,
+  "payment.confirmed": (d) => `received ${sum(d)} online for invoice ${d.number}`,
+  "payment.refund_confirmed": (d) => `received word that ${sum(d)} was refunded on invoice ${d.number}`,
+  "payments.connect_started": () => "started connecting Stripe",
+  "payments.disconnected": () => "disconnected Stripe",
   "workspace.created": () => "created the workspace",
   "workspace.activated": () => "approved and opened the workspace",
   "workspace.suspended": (d) => `made the workspace read-only (notice given ${new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(String(d.notice_on)))}): ${d.reason}`,

@@ -11,6 +11,7 @@ import { config } from "dotenv";
 import { chromium, type Page } from "playwright";
 import { currentStep, totpAt } from "../src/lib/auth/totp";
 import { salesJourney } from "./e2e-sales";
+import { workJourney } from "./e2e-work";
 
 config({ path: [".env.local", ".env"], quiet: true });
 const root = `http://${process.env.ROOT_DOMAIN}`;
@@ -144,6 +145,7 @@ async function main() {
 
     await intruder.goto(`${rivalUrl}/login`);
     await salesJourney({ owner, technician: tess, rival: intruder, url: acmeUrl, rivalUrl, person, shot, step }).catch(async (e) => { await shot(owner, "failed"); throw e; });
+    await workJourney({ owner, technician: tess, rival: intruder, url: acmeUrl, rivalUrl, person, shot, step }).catch(async (e) => { await shot(owner, "failed"); throw e; });
 
     await agency.getByRole("row", { name: acme }).getByRole("link").click();
     await click(agency, "Make read-only");

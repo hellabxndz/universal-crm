@@ -4,7 +4,7 @@ import { pgErrorCode, schema, UNIQUE_VIOLATION, withTenant, type Tx } from "@/db
 import { ForbiddenError, UserError } from "@/lib/errors";
 import { can, type Permission } from "@/lib/permissions";
 import { writeAudit, type Actor } from "@/lib/workspace/audit";
-import { applyChanges, Config, ConfigChange, defaultConfig, keyFor, moduleOf, moduleOn, MODULES, type ModuleKey, type Option } from "./registry";
+import { applyChanges, Config, ConfigChange, defaultConfig, keyFor, moduleOf, moduleOn, MODULES, type BillingSettings, type ModuleKey, type Option } from "./registry";
 
 const { configVersions, tenantSettings, leads, users } = schema;
 const STALE = "Someone else changed the setup while you were editing. Reload the page and try again.";
@@ -157,4 +157,32 @@ export const savePipeline = (actor: Actor, input: PipelineInput, expected: numbe
     const parts = [["stages", "pipeline stages"], ["sources", "lead sources"], ["lostReasons", "lost reasons"]] as const;
     const changed = parts.filter(([k]) => JSON.stringify(settings[k]) !== JSON.stringify(now[k])).map(([, label]) => label);
     return { changes: [{ op: "set_settings", module: "sales", settings }], summary: `Changed ${changed.join(" and ") || "nothing"}` };
+  }, expected);
+
+/** One key for each row, in order: the one it had, or a new one made from its name. */
+function keysFor(current: readonly { key: string }[], rows: Typed[]) {
+  const taken = new Set(current.map((c) => c.key));
+  return rows.map((r) => {
+    if (r.key && current.some((c) => c.key === r.key)) return r.key;
+    const k = keyFor(r.name, taken);
+    taken.add(k);
+    return k;
+  });
+}
+
+export type ChecklistInput = { key?: string; name: string; items: string[] }[];
+export const saveChecklists = (actor: Actor, input: ChecklistInput, expected: number) =>
+  changeConfig(actor, (c) => {
+    const kept = input.map((i) => ({ ...i, name: i.name.trim(), items: i.items.map((x) => x.trim()).filter(Boolean) })).filter((i) => i.name || i.items.length);
+    const keys = keysFor(c.modules.jobs.settings.checklists, kept);
+    return { changes: [{ op: "set_settings", module: "jobs", settings: { checklists: kept.map((k, i) => ({ key: keys[i]!, name: k.name, items: k.items })) } }], summary: "Changed job checklists" };
+  }, expected);
+
+export type BillingInput = Omit<BillingSettings, "taxRates" | "defaultTax"> & { taxRates: { key?: string; name: string; rate: number }[]; usualTax: number | null };
+/** `usualTax` is the position in the list, since a tax that was just typed in has no key yet. */
+export const saveBilling = (actor: Actor, { usualTax, ...input }: BillingInput, expected: number) =>
+  changeConfig(actor, (c) => {
+    const keys = keysFor(c.modules.billing.settings.taxRates, input.taxRates);
+    const taxRates = input.taxRates.map((t, i) => ({ key: keys[i]!, name: t.name.trim(), rate: t.rate }));
+    return { changes: [{ op: "set_settings", module: "billing", settings: { ...input, taxRates, defaultTax: usualTax === null ? null : (taxRates[usualTax]?.key ?? null) } }], summary: "Changed estimate and invoice settings" };
   }, expected);

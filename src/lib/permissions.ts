@@ -19,6 +19,20 @@ const PERMISSIONS = {
   "leads.view": ["owner", "admin", "manager", "sales", "receptionist"],
   "leads.edit": ["owner", "admin", "manager", "sales", "receptionist"],
   "leads.delete": ["owner", "admin", "manager"],
+  // Technicians reach only the jobs they are assigned to; the database decides which those are.
+  "jobs.view": ["owner", "admin", "manager", "sales", "technician", "receptionist"],
+  "jobs.work": ["owner", "admin", "manager", "sales", "technician", "receptionist"],
+  "jobs.edit": ["owner", "admin", "manager", "sales", "receptionist"],
+  "jobs.supervise": ["owner", "admin", "manager"],
+  "estimates.view": ["owner", "admin", "manager", "sales", "receptionist"],
+  "estimates.edit": ["owner", "admin", "manager", "sales"],
+  "invoices.view": ["owner", "admin", "manager", "sales", "receptionist"],
+  "invoices.edit": ["owner", "admin", "manager"],
+  "payments.record": ["owner", "admin", "manager", "receptionist"],
+  "payments.refund": ["owner", "admin", "manager"],
+  "payments.connect": ["owner"],
+  "catalog.manage": ["owner", "admin", "manager"],
+  "finance.view": ["owner", "admin", "manager"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

@@ -16,6 +16,8 @@ This repository is public. Never commit secrets, customer names or data, or deta
 - A table only some roles may use calls `app.protect_tenant_table(table, readers, writers, deleters)`.
 - A new table that points at `customers` is added to `FOLLOWS_MERGE`, or merging would leave its rows behind.
 - What a customer can configure lives in `src/lib/modules/registry.ts` and changes only through `changeConfig`.
+- Technicians reach only their assigned jobs, through the `technician_*` policies in `0003_work_and_billing.sql`. A new table they need gets its own, and never shows prices.
+- Pages opened without an account (`/f`, `/e`, `/i`) reach data only through a `SECURITY DEFINER` function that takes the link's key. A payment from a provider is recorded only from its signed webhook.
 - Business logic lives in `src/lib/<area>` and takes an `Actor`. Server actions only parse input, call it, and go through `run()`. The AI assistant and automations will call these same functions.
 - Migrations are plain SQL in `db/migrations`, append-only, and safe while the previous release is still running (add first, remove a release later). Update `src/db/schema.ts` to match.
 - Money is integer cents plus a currency. Times are `timestamptz`, shown in the workspace's time zone.

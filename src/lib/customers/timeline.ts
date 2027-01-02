@@ -13,39 +13,50 @@ import { writeAudit, type Actor } from "@/lib/workspace/audit";
 import { assignee } from "@/lib/workspace/people";
 import { editableCustomer } from "./service";
 
-const { timelineEntries, followUps, leads, customers, users, tenantSettings } = schema;
+const { timelineEntries, followUps, leads, customers, users, tenantSettings, jobs, estimates, invoices, workEvents } = schema;
 
-/** What a note or follow-up is attached to. */
+/** What a follow-up is attached to. Notes can also be on a job. */
 export type Subject = { type: "customer" | "lead"; id: string };
-const viewOf = (s: Subject): Permission => (s.type === "lead" ? "leads.view" : "customers.view");
-const editOf = (s: Subject): Permission => (s.type === "lead" ? "leads.edit" : "customers.edit");
-const columns = (s: Subject) => (s.type === "lead" ? { leadId: s.id } : { customerId: s.id });
+export type NoteSubject = Subject | { type: "job"; id: string };
+const viewOf = (s: NoteSubject): Permission => ({ lead: "leads.view", customer: "customers.view", job: "jobs.view" } as const)[s.type];
+const editOf = (s: NoteSubject): Permission => ({ lead: "leads.edit", customer: "customers.edit", job: "jobs.work" } as const)[s.type];
+const columns = (s: NoteSubject) => ({ lead: { leadId: s.id }, customer: { customerId: s.id }, job: { jobId: s.id } })[s.type];
 
-async function subjectName(tx: Tx, s: Subject) {
+async function subjectName(tx: Tx, s: NoteSubject) {
   if (s.type === "customer") return (await editableCustomer(tx, s.id)).name;
-  const [l] = await tx.select({ name: leads.name }).from(leads).where(eq(leads.id, s.id));
-  if (!l) throw new UserError("That lead doesn't exist any more.");
+  const t = s.type === "lead" ? leads : jobs;
+  const [l] = await tx.select({ name: s.type === "lead" ? leads.name : jobs.title }).from(t).where(eq(t.id, s.id));
+  if (!l) throw new UserError(`That ${s.type} doesn't exist any more.`);
   return l.name;
 }
 
 export type TimelineItem = {
-  id: string; type: "entry" | "event"; kind: string; direction: "in" | "out" | null; body: string | null; details: Record<string, string>;
-  at: Date; who: string | null; author_id: string | null; lead_id: string | null; lead_name: string | null;
+  id: string; type: "entry" | "event"; kind: string; direction: "in" | "out" | null; body: string | null; details: Record<string, unknown>;
+  at: Date; who: string | null; author_id: string | null;
+  /** The lead, job, estimate or invoice it happened on. */
+  on_type: "lead" | "job" | "estimate" | "invoice" | null; on_id: string | null; on_name: string | null;
 };
 
-/** Notes, logged contact and lead history, newest first. A customer's includes that of their leads. */
-export const getTimeline = (actor: Actor, s: Subject, limit = 100) =>
+/** Notes, logged contact and the history of their leads and work, newest first. Leaves out features that are turned off. */
+export const getTimeline = (actor: Actor, s: NoteSubject, limit = 100) =>
   inModule(actor, viewOf(s), async (tx, config): Promise<TimelineItem[]> => {
-    const withLeads = config.modules.sales.enabled;
-    const mine = s.type === "lead" ? sql`x.lead_id = ${s.id}` : withLeads ? sql`(x.customer_id = ${s.id} or l.customer_id = ${s.id})` : sql`x.customer_id = ${s.id}`;
-    const ofLead = s.type === "lead" ? sql`x.lead_id = ${s.id}` : withLeads ? sql`l.customer_id = ${s.id}` : sql`false`;
+    const on = { sales: config.modules.sales.enabled, jobs: config.modules.jobs.enabled, billing: config.modules.billing.enabled && can(actor.role, "estimates.view") };
+    const theirs = (of: "lead" | "job") => (s.type === "customer" ? ((of === "lead" ? on.sales : on.jobs) ? sql`${sql.raw(of === "lead" ? "l" : "j")}.customer_id = ${s.id}` : sql`false`) : s.type === of ? sql`${sql.raw(of === "lead" ? "l" : "j")}.id = ${s.id}` : sql`false`);
+    const document = s.type === "customer" && on.billing ? sql`(e.customer_id = ${s.id} or i.customer_id = ${s.id})` : s.type === "lead" && on.billing ? sql`e.lead_id = ${s.id}` : s.type === "job" && on.billing ? sql`i.job_id = ${s.id}` : sql`false`;
     const rows = await tx.execute<Omit<TimelineItem, "at"> & { at: string | Date }>(sql`
       select * from (
-        select x.id, 'entry' as type, x.kind, x.direction, x.body, '{}'::jsonb as details, x.occurred_at as at, u.name as who, x.author_id, l.id as lead_id, l.name as lead_name
-        from ${timelineEntries} x left join ${leads} l on l.id = x.lead_id left join ${users} u on u.id = x.author_id where ${mine}
+        select x.id, 'entry' as type, x.kind, x.direction, x.body, '{}'::jsonb as details, x.occurred_at as at, u.name as who, x.author_id,
+          case when l.id is not null then 'lead' when j.id is not null then 'job' end as on_type, coalesce(l.id, j.id) as on_id, coalesce(l.name, j.number || ', ' || j.title) as on_name
+        from ${timelineEntries} x left join ${leads} l on l.id = x.lead_id left join ${jobs} j on j.id = x.job_id left join ${users} u on u.id = x.author_id
+        where ${s.type === "customer" ? sql`x.customer_id = ${s.id} or` : sql``} ${theirs("lead")} or ${theirs("job")}
         union all
-        select x.id, 'event', x.kind, null, null, x.details, x.created_at, u.name, null, l.id, l.name
-        from ${schema.leadEvents} x join ${leads} l on l.id = x.lead_id left join ${users} u on u.id = x.actor_user_id where ${ofLead}
+        select x.id, 'event', x.kind, null, null, x.details, x.created_at, u.name, null, 'lead', l.id, l.name
+        from ${schema.leadEvents} x join ${leads} l on l.id = x.lead_id left join ${users} u on u.id = x.actor_user_id where ${theirs("lead")}
+        union all
+        select x.id, 'event', x.kind, null, null, x.details, x.created_at, u.name, null, case when j.id is not null then 'job' when e.id is not null then 'estimate' else 'invoice' end, coalesce(j.id, e.id, i.id),
+          coalesce(j.number || ', ' || j.title, 'Estimate ' || e.number, 'Invoice ' || i.number)
+        from ${workEvents} x left join ${jobs} j on j.id = x.job_id left join ${estimates} e on e.id = x.estimate_id left join ${invoices} i on i.id = x.invoice_id left join ${users} u on u.id = x.actor_user_id
+        where ${theirs("job")} or ${document}
       ) t order by at desc, id limit ${limit}`);
     return rows.map((r) => ({ ...r, at: new Date(r.at) }));
   });
@@ -60,7 +71,7 @@ export const EntryInput = z
   .transform((v) => ({ ...v, direction: hasDirection(v.kind) ? (v.direction ?? "out") : null }));
 export const hasDirection = (k: EntryKind) => k === "call" || k === "email" || k === "text";
 
-export async function addEntry(actor: Actor, s: Subject, raw: z.input<typeof EntryInput>) {
+export async function addEntry(actor: Actor, s: NoteSubject, raw: z.input<typeof EntryInput>) {
   const input = EntryInput.parse(raw);
   await inModule(actor, editOf(s), async (tx) => {
     const name = await subjectName(tx, s);
@@ -74,13 +85,14 @@ export async function addEntry(actor: Actor, s: Subject, raw: z.input<typeof Ent
   });
 }
 
+/** Technicians see and delete only notes on their own jobs; the database enforces it. */
 export const deleteEntry = (actor: Actor, entryId: string) =>
-  inModule(actor, "customers.edit", async (tx) => {
+  inModule(actor, can(actor.role, "customers.edit") ? "customers.edit" : "jobs.work", async (tx) => {
     const [e] = await tx.select().from(timelineEntries).where(eq(timelineEntries.id, entryId));
     if (!e) throw new UserError("That entry was already deleted.");
     if (e.authorId !== actor.userId && !canDeleteOthers(actor)) throw new ForbiddenError("Only its author or a manager can delete this.");
     await tx.delete(timelineEntries).where(eq(timelineEntries.id, entryId));
-    await writeAudit(tx, actor, "timeline.deleted", { entityType: e.leadId ? "lead" : "customer", entityId: e.leadId ?? e.customerId!, details: { kind: e.kind } });
+    await writeAudit(tx, actor, "timeline.deleted", { entityType: e.leadId ? "lead" : e.jobId ? "job" : "customer", entityId: e.leadId ?? e.jobId ?? e.customerId!, details: { kind: e.kind } });
   });
 export const canDeleteOthers = (actor: Pick<Actor, "role">) => can(actor.role, "customers.merge");
 
@@ -136,3 +148,10 @@ export const myFollowUps = (actor: Actor, until: string) =>
       .leftJoin(doer, eq(doer.id, followUps.assignedTo)).leftJoin(leads, eq(leads.id, followUps.leadId)).leftJoin(customers, eq(customers.id, followUps.customerId))
       .where(and(isNull(followUps.completedAt), lte(followUps.dueOn, until), sql`(${followUps.assignedTo} = ${actor.userId} or ${followUps.assignedTo} is null)`, config.modules.sales.enabled ? undefined : isNull(followUps.leadId)))
       .orderBy(asc(followUps.dueOn), followUps.id).limit(50));
+
+/** What happened to one estimate or invoice, newest first. */
+export const documentHistory = (actor: Actor, type: "estimate" | "invoice", id: string) =>
+  inModule(actor, type === "estimate" ? "estimates.view" : "invoices.view", async (tx): Promise<TimelineItem[]> =>
+    (await tx.select({ id: workEvents.id, kind: workEvents.kind, details: workEvents.details, at: workEvents.createdAt, who: users.name }).from(workEvents).leftJoin(users, eq(users.id, workEvents.actorUserId))
+      .where(eq(type === "estimate" ? workEvents.estimateId : workEvents.invoiceId, id)).orderBy(sql`${workEvents.createdAt} desc, ${workEvents.id}`).limit(100))
+      .map((e) => ({ ...e, details: e.details as Record<string, unknown>, type: "event", direction: null, body: null, author_id: null, on_type: type, on_id: id, on_name: null })));

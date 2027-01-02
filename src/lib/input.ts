@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseMoney } from "./billing/math";
 
 /** Form fields shared by every record. A blank field is stored as null, never as an empty string. */
 export const blankToNull = (v: unknown) => (v === undefined || (typeof v === "string" && v.trim() === "") ? null : v);
@@ -16,16 +17,16 @@ export const dateOnly = z.iso.date("Choose a date.");
 /** "1,250.50" or "$1250.5" to cents. */
 export const optionalMoney = z.preprocess(
   blankToNull,
-  z.string().trim().transform((v, ctx) => {
-    const m = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/.exec(v);
-    const cents = m ? Number(m[1]!.replaceAll(",", "")) * 100 + Number((m[2] ?? "").padEnd(2, "0")) : NaN;
-    if (!Number.isSafeInteger(cents) || cents > 100_000_000_000) {
-      ctx.addIssue({ code: "custom", message: "Enter an amount like 1250 or 1,250.50." });
-      return z.NEVER;
-    }
-    return cents;
+  z.string().transform((v, ctx) => {
+    const cents = parseMoney(v);
+    if (cents === null) ctx.addIssue({ code: "custom", message: "Enter an amount like 1250 or 1,250.50." });
+    return cents ?? z.NEVER;
   }).nullable(),
 );
+export const amount = (what: string) => optionalMoney.refine((v) => v !== null, `Enter ${what}.`).transform((v) => v!);
+
+/** A finger-drawn signature as a path of whole-number points. Nothing else can be stored in it. */
+export const signature = z.preprocess(blankToNull, z.string().max(20_000, "That signature is too detailed. Clear it and sign again.").regex(/^[ML0-9 ]+$/, "Clear the signature and sign again.").nullable());
 
 /** Escapes what LIKE treats as wildcards, so searching for "50%" means just that. */
 export const likeTerm = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;

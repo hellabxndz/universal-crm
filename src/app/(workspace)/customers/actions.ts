@@ -5,16 +5,20 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { EntryKind } from "@/db/schema";
 import { field, run, type ActionState } from "@/lib/action";
-import { readerOf, requireActor, requireMember } from "@/lib/auth/context";
+import { allowed, readerOf, requireActor, requireMember } from "@/lib/auth/context";
 import { dismissDuplicate, mergeCustomers } from "@/lib/customers/duplicates";
-import { deleteFile, finishUpload, startUpload } from "@/lib/customers/files";
+import { deleteFile, finishUpload, startUpload, type FileTarget } from "@/lib/customers/files";
 import { createCustomer, deleteCustomer, pickCustomers, removePart, savePart, setArchived, updateCustomer, type CustomerInput, type Part } from "@/lib/customers/service";
-import { addEntry, addFollowUp, deleteEntry, deleteFollowUp, setFollowUpDone, type Subject } from "@/lib/customers/timeline";
+import { addEntry, addFollowUp, deleteEntry, deleteFollowUp, setFollowUpDone, type NoteSubject, type Subject } from "@/lib/customers/timeline";
 
 const uuid = (id: string) => z.uuid("Reload the page and try again.").parse(id);
 const refresh = () => revalidatePath("/", "layout");
 const Parts = z.enum(["contact", "address"]);
 const Subjects = z.object({ type: z.enum(["customer", "lead"]), id: z.uuid() });
+const NoteSubjects = z.object({ type: z.enum(["customer", "lead", "job"]), id: z.uuid() });
+const Targets = z.union([z.object({ customer: z.uuid() }), z.object({ job: z.uuid(), phase: z.enum(["before", "after"]).nullable() })]);
+/** Technicians add notes and photos to their own jobs, and the database limits them to those. */
+const fieldActor = async () => requireActor(allowed(await requireMember(), "customers.edit") ? "customers.edit" : "jobs.work");
 const customerFields = (fd: FormData) => ({
   kind: field(fd, "kind") as z.input<typeof CustomerInput>["kind"], name: field(fd, "name"), email: field(fd, "email"), phone: field(fd, "phone"), tags: field(fd, "tags"),
 });
@@ -91,9 +95,9 @@ export async function searchCustomers(q: string) {
 
 // ------------------------------------------------------- notes, follow-ups and files
 
-export async function logEntry(subject: Subject, _: ActionState, fd: FormData) {
+export async function logEntry(subject: NoteSubject, _: ActionState, fd: FormData) {
   return run(async () => {
-    await addEntry(await requireActor("customers.edit"), Subjects.parse(subject), {
+    await addEntry(await fieldActor(), NoteSubjects.parse(subject), {
       kind: field(fd, "kind") as EntryKind, direction: (field(fd, "direction") || null) as "in" | "out" | null, body: field(fd, "body"), on: field(fd, "on"),
     });
     refresh();
@@ -103,7 +107,7 @@ export async function logEntry(subject: Subject, _: ActionState, fd: FormData) {
 export async function removeEntry(id: string, _: ActionState, fd: FormData) {
   void fd;
   return run(async () => {
-    await deleteEntry(await requireActor("customers.edit"), uuid(id));
+    await deleteEntry(await fieldActor(), uuid(id));
     refresh();
   });
 }
@@ -130,17 +134,17 @@ export async function removeFollowUp(id: string, _: ActionState, fd: FormData) {
   });
 }
 
-export async function beginUpload(customerId: string, file: { name: string; size: number }): Promise<{ id: string; url: string } | { error: string }> {
+export async function beginUpload(to: FileTarget, file: { name: string; size: number }): Promise<{ id: string; url: string } | { error: string }> {
   let started: { id: string; url: string } | undefined;
   const r = await run(async () => {
-    started = await startUpload(await requireActor("customers.edit"), uuid(customerId), file);
+    started = await startUpload(await fieldActor(), Targets.parse(to), file);
   });
   return started ?? { error: r?.error ?? "Try again." };
 }
 
 export async function completeUpload(id: string): Promise<ActionState> {
   return run(async () => {
-    await finishUpload(await requireActor("customers.edit"), uuid(id));
+    await finishUpload(await fieldActor(), uuid(id));
     refresh();
   });
 }
@@ -148,7 +152,7 @@ export async function completeUpload(id: string): Promise<ActionState> {
 export async function removeFile(id: string, _: ActionState, fd: FormData) {
   void fd;
   return run(async () => {
-    await deleteFile(await requireActor("customers.edit"), uuid(id));
+    await deleteFile(await fieldActor(), uuid(id));
     refresh();
   });
 }

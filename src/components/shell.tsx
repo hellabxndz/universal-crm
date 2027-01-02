@@ -18,7 +18,7 @@ export function Mark({ name, logo, size = 32 }: { name: string; logo: string | n
 
 function Shell({ color, name, logo, items, person, detail, children }: { color: string; name: string; logo: string | null; items: NavItem[]; person: string; detail: string; children: React.ReactNode }) {
   return (
-    <div style={brandStyle(color)} className="min-h-screen md:grid md:grid-cols-[15rem_1fr]">
+    <div style={brandStyle(color)} className="min-h-screen md:grid md:grid-cols-[15rem_1fr] print:block">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-10 focus:bg-white focus:p-3">Skip to content</a>
       <Nav
         items={items}
@@ -31,7 +31,7 @@ function Shell({ color, name, logo, items, person, detail, children }: { color: 
           </div>
         }
       />
-      <main id="main" className="min-w-0 px-5 py-8 md:px-12 md:py-10"><div className="mx-auto max-w-4xl has-data-wide:max-w-[100rem] has-data-roomy:max-w-6xl">{children}</div></main>
+      <main id="main" className="min-w-0 px-5 py-8 md:px-12 md:py-10 print:p-0"><div className="mx-auto max-w-4xl has-data-wide:max-w-[100rem] has-data-roomy:max-w-6xl">{children}</div></main>
     </div>
   );
 }
@@ -78,18 +78,7 @@ export function PageTitle({ title, children, action }: { title: string; children
   );
 }
 
-/** A labelled group: explanation on the left, controls on the right, divided by a rule. */
-export function Section({ title, hint, children }: { title: string; hint?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section className="grid gap-x-10 gap-y-4 border-t border-line py-8 md:grid-cols-[14rem_1fr] [nav+&]:border-t-0 [nav+&]:pt-2">
-      <div>
-        <h2 className="font-semibold">{title}</h2>
-        {hint && <p className="mt-1 text-sm text-soft">{hint}</p>}
-      </div>
-      <div className="min-w-0">{children}</div>
-    </section>
-  );
-}
+export { Section } from "./section";
 
 const TONE = { good: "bg-good-wash text-good", warn: "bg-warn-wash text-warn", quiet: "bg-wash text-soft", bad: "bg-bad-wash text-bad" };
 export const Tag = ({ tone, children }: { tone: keyof typeof TONE; children: React.ReactNode }) => <span className={`inline-block rounded px-2 py-0.5 text-sm font-semibold whitespace-nowrap ${TONE[tone]}`}>{children}</span>;
